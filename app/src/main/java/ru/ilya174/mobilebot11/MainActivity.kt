@@ -132,7 +132,12 @@ class MainActivity : Activity() {
                     statusText.text = "Создаю HTML-файл в папке Downloads/MobileBot11…"
                     renderTasks()
                     executor.execute {
-                        val artifact = runCatching { taskExecutor.createHtmlArtifact(description) }
+                        val generatedContent = runCatching {
+                            localModel.generatePageContent(description)
+                        }
+                        val artifact = runCatching {
+                            taskExecutor.createHtmlArtifact(description, generatedContent.getOrNull())
+                        }
                         val finished = if (artifact.isSuccess) {
                             running.copy(status = TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
                         } else {
@@ -143,7 +148,12 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             statusText.text = if (artifact.isSuccess) {
-                                "HTML-файл сохранён. $plannerStatus"
+                                val contentStatus = if (generatedContent.isSuccess) {
+                                    "Содержание подготовлено локальной нейросетью."
+                                } else {
+                                    "Локальная модель не подготовила текст — использована безопасная заготовка."
+                                }
+                                "HTML-файл сохранён. $contentStatus $plannerStatus"
                             } else {
                                 "Не удалось сохранить файл: ${finished.error}"
                             }
