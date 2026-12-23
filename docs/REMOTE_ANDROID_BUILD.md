@@ -2,7 +2,7 @@
 
 A request is one JSON file under build-requests/ on a fresh branch named
 agent/build-request-<id>. It must contain exactly four string fields:
-project_name, package_name, app_label, and description.
+project_name, package_name, app_label, description, and template_id.
 
 The workflow accepts no source files, Gradle scripts, shell commands, dependency
 coordinates, or arbitrary build options. It validates metadata and generates
@@ -28,6 +28,4 @@ token needs repository Contents write access to submit a request and Actions
 read access to inspect and download the workflow artifact. The signed artifact
 download URL is fetched without forwarding the GitHub token.
 
-The Android task currently produces a starter app that displays its bounded
-description. It does not yet implement arbitrary features requested in natural
-language.
+Supported functional templates are limited to four safe variants:\n\n- starter: displays the task description;\n- counter: increment/reset counter;\n- notes: editable note saved in app preferences;\n- todo: add items to an in-memory task list.\n\nThe app selects a template from a small set of task keywords. No arbitrary Kotlin,\nGradle scripts, shell commands, libraries or dependencies are accepted. These\nare useful starter functions, not unrestricted natural-language app generation.
