@@ -2,6 +2,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build_android_project import build, generate_files, validate_request
 
 VALID = {"project_name":"MobileBot11 Starter","package_name":"ru.ilya174.generated.starter","app_label":"Моё приложение","description":"Android starter project"}
