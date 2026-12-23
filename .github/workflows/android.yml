@@ -36,6 +36,21 @@ jobs:
         run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Generate fixed Android starter fixture
+        run: |
+          mkdir -p build-request-fixture
+          cat > build-request-fixture/request.json <<'JSON'
+          {
+            "project_name": "MobileBot11 Starter",
+            "package_name": "ru.ilya174.generated.starter",
+            "app_label": "Моё приложение",
+            "description": "CI generated Android starter fixture"
+          }
+          JSON
+          python tools/build_android_project.py build-request-fixture/request.json generated-fixture
+      - name: Build generated Android starter APK
+        working-directory: generated-fixture
+        run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

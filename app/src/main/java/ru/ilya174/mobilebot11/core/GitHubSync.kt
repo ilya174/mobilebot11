@@ -20,6 +20,13 @@ data class GitHubSourceFile(
     val size: Long
 )
 
+data class AndroidBuildStatus(
+    val state: String,
+    val conclusion: String?,
+    val runId: Long?,
+    val artifactId: Long?
+)
+
 data class GitHubArtifact(
     val name: String,
     val path: String,
@@ -144,6 +151,141 @@ class GitHubSync(private val context: Context) {
      * created from main and receives one JSON request; no project source,
      * Gradle script, shell command or arbitrary file is uploaded.
      */
+    /** Returns the newest run and downloadable artifact for a request branch. */
+    fun getAndroidBuildStatus(branch: String, token: String): AndroidBuildStatus {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
+        require(branch.startsWith("agent/build-request-") && branch.length <= 180) {
+            "Недопустимая ветка облачной сборки"
+        }
+        val runsConnection = openConnection(
+            "$API/repos/$REPOSITORY/actions/runs?branch=${Uri.encode(branch)}&per_page=10",
+            token,
+            "GET"
+        )
+        val run = try {
+            val code = runsConnection.responseCode
+            val response = readResponse(runsConnection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            val runs = JSONObject(response).optJSONArray("workflow_runs") ?: JSONArray()
+            (0 until runs.length()).mapNotNull { runs.optJSONObject(it) }
+                .firstOrNull { it.optString("path").endsWith("build-android-project.yml") }
+                ?: return AndroidBuildStatus("waiting", null, null, null)
+        } finally {
+            runsConnection.disconnect()
+        }
+        val runId = run.optLong("id", -1L).takeIf { it > 0 }
+            ?: return AndroidBuildStatus("waiting", null, null, null)
+        val state = run.optString("status", "unknown")
+        val conclusion = run.optString("conclusion").takeIf { it.isNotBlank() && it != "null" }
+        if (state != "completed" || conclusion != "success") {
+            return AndroidBuildStatus(state, conclusion, runId, null)
+        }
+
+        val artifactsConnection = openConnection(
+            "$API/repos/$REPOSITORY/actions/runs/$runId/artifacts",
+            token,
+            "GET"
+        )
+        val artifactId = try {
+            val code = artifactsConnection.responseCode
+            val response = readResponse(artifactsConnection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            val artifacts = JSONObject(response).optJSONArray("artifacts") ?: JSONArray()
+            (0 until artifacts.length()).mapNotNull { artifacts.optJSONObject(it) }
+                .firstOrNull {
+                    it.optString("name").startsWith("mobilebot11-generated-apk-") &&
+                        !it.optBoolean("expired", true)
+                }?.optLong("id", -1L)?.takeIf { it > 0 }
+        } finally {
+            artifactsConnection.disconnect()
+        }
+        return AndroidBuildStatus(state, conclusion, runId, artifactId)
+    }
+
+    /** Downloads the Actions ZIP, extracts only app-debug.apk and saves it to Downloads. */
+    fun downloadAndroidBuildApk(artifactId: Long, runId: Long, token: String): Uri {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
+        require(artifactId > 0 && runId > 0) { "Некорректный идентификатор артефакта" }
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Требуется Android 10 или новее" }
+
+        val apiConnection = openConnection(
+            "$API/repos/$REPOSITORY/actions/artifacts/$artifactId/zip",
+            token,
+            "GET"
+        )
+        val redirect = try {
+            val code = apiConnection.responseCode
+            if (code !in setOf(301, 302, 303, 307, 308)) {
+                val response = readResponse(apiConnection, code)
+                throw githubError(code, response)
+            }
+            apiConnection.getHeaderField("Location")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("GitHub не вернул ссылку на архив APK")
+        } finally {
+            apiConnection.disconnect()
+        }
+
+        val archiveBytes = downloadSignedArtifact(redirect)
+        val apkBytes = AndroidApkArtifactExtractor.extract(archiveBytes)
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "MobileBot11-$runId.apk")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MobileBot11")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Не удалось создать APK в Downloads/MobileBot11")
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(apkBytes) }
+                ?: throw IllegalStateException("Не удалось записать APK")
+            context.contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null)
+            return uri
+        } catch (error: Exception) {
+            context.contentResolver.delete(uri, null, null)
+            throw error
+        }
+    }
+
+    private fun downloadSignedArtifact(initialUrl: String): ByteArray {
+        var current = initialUrl
+        repeat(3) { attempt ->
+            val parsed = URL(current)
+            val host = parsed.host.lowercase()
+            val trustedHost = host.endsWith(".blob.core.windows.net") ||
+                host.endsWith(".amazonaws.com") ||
+                host.endsWith(".actions.githubusercontent.com")
+            require(parsed.protocol == "https" && trustedHost && parsed.userInfo == null) {
+                "GitHub вернул недопустимый адрес загрузки артефакта"
+            }
+            val connection = (parsed.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 60000
+                instanceFollowRedirects = false
+                useCaches = false
+            }
+            try {
+                val code = connection.responseCode
+                if (code in 200..299) {
+                    return connection.inputStream.use { readLimited(it, AndroidApkArtifactExtractor.MAX_ARCHIVE_BYTES) }
+                }
+                if (code in setOf(301, 302, 303, 307, 308) && attempt < 2) {
+                    current = connection.getHeaderField("Location")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: throw IllegalStateException("Пустое перенаправление при загрузке APK")
+                } else {
+                    throw IllegalStateException("Не удалось скачать артефакт GitHub (HTTP $code)")
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("Слишком много перенаправлений при загрузке APK")
+    }
+
     fun submitAndroidBuildRequest(taskId: String, description: String, token: String): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
         val spec = AndroidProjectRequestParser.createSpec(description)
