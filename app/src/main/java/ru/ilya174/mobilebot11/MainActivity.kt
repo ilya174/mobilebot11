@@ -22,6 +22,7 @@ import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.LocalProjectGenerator
 import ru.ilya174.mobilebot11.core.ProjectArchiveWriter
+import ru.ilya174.mobilebot11.core.AgentTask
 import ru.ilya174.mobilebot11.core.TaskRepository
 import ru.ilya174.mobilebot11.core.TaskStatus
 import ru.ilya174.mobilebot11.core.TaskStateMachine
@@ -49,10 +50,14 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TaskRepository(this)
+        val recoveredTasks = repository.recoverInterruptedTasks()
         window.statusBarColor = Color.rgb(16, 32, 51)
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
         renderTasks()
+        if (recoveredTasks > 0) {
+            statusText.text = "Восстановлено прерванных задач: $recoveredTasks. Их можно запустить повторно."
+        }
     }
 
     override fun onDestroy() {
@@ -255,6 +260,54 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun retryTask(task: AgentTask) {
+        val running = runCatching {
+            val planned = TaskStateMachine.transition(task, TaskStatus.PLANNED)
+            TaskStateMachine.transition(planned, TaskStatus.RUNNING)
+        }.getOrElse {
+            statusText.text = "Не удалось перезапустить задачу: ${it.message}"
+            return
+        }
+        repository.update(running)
+        statusText.text = "Повторно выполняю задачу локальной моделью…"
+        renderTasks()
+
+        executor.execute {
+            val generatedProject = runCatching {
+                projectGenerator.generate(task.description)
+            }
+            val artifact = generatedProject.mapCatching { project ->
+                projectArchiveWriter.createArchive(project)
+            }
+            val finished = if (artifact.isSuccess) {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.COMPLETED,
+                    artifactUri = artifact.getOrNull()
+                )
+            } else {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.FAILED,
+                    error = artifact.exceptionOrNull()?.message ?: "Не удалось собрать архив проекта"
+                )
+            }
+            repository.update(finished)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = if (artifact.isSuccess) {
+                    val projectStatus = generatedProject.getOrNull()?.let { project ->
+                        "Создано файлов: ${project.files.size}. ${project.summary}"
+                    } ?: "Проект создан."
+                    "Повторная генерация завершена. ZIP сохранён в Downloads/MobileBot11. $projectStatus"
+                } else {
+                    "Повторная генерация не удалась: ${finished.error}"
+                }
+                renderTasks()
+            }
+        }
+    }
+
     private fun uploadArtifactToGitHub(taskId: String, artifactUri: String) {
         val token = runCatching { githubTokenStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
@@ -438,6 +491,12 @@ class MainActivity : Activity() {
                 card.addView(TextView(this).apply {
                     text = "Ошибка: $message"; textSize = 12f
                     setTextColor(Color.rgb(180, 55, 55)); setPadding(0, dp(8), 0, 0)
+                })
+            }
+            if (task.status == TaskStatus.FAILED && taskExecutor.canCreateHtml(task.description)) {
+                card.addView(Button(this).apply {
+                    text = "Повторить генерацию"
+                    setOnClickListener { retryTask(task) }
                 })
             }
             task.artifactUri?.let { artifact ->
