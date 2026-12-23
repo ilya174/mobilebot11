@@ -66,7 +66,8 @@ object DocxDocumentBuilder {
         val properties = buildString {
             if (bold) append("<w:keepNext/>")
         }.let { if (it.isEmpty()) "" else "<w:pPr>$it</w:pPr>" }
-        return "<w:p>$properties<w:r><w:t xml:space=\"preserve\">${escapeXml(text)}</w:t></w:r></w:p>"
+        val runProperties = if (bold) "<w:rPr><w:b/></w:rPr>" else ""
+        return "<w:p>$properties<w:r>$runProperties<w:t xml:space=\"preserve\">${escapeXml(text)}</w:t></w:r></w:p>"
     }
 
     private fun escapeXml(value: String): String = value
