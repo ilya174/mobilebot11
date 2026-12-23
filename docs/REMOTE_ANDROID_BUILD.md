@@ -32,7 +32,8 @@ Supported functional templates are limited to five safe variants:
 - starter: displays the task description;
 - counter: increment/reset counter;
 - notes: editable note saved in app preferences;
-- todo: add, remove and persist task-list items locally;\n- calculator: add, subtract, multiply and divide two numbers, with a division-by-zero guard.
+- todo: add, remove and persist task-list items locally;
+- calculator: add, subtract, multiply and divide two numbers, with a division-by-zero guard.
 
 The app selects a template from a small set of task keywords. No arbitrary Kotlin,
 Gradle scripts, shell commands, libraries or dependencies are accepted. These
