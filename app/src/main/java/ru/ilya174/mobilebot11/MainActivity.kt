@@ -26,6 +26,8 @@ import ru.ilya174.mobilebot11.core.AgentTask
 import ru.ilya174.mobilebot11.core.TaskRepository
 import ru.ilya174.mobilebot11.core.TaskStatus
 import ru.ilya174.mobilebot11.core.TaskStateMachine
+import ru.ilya174.mobilebot11.core.AndroidProjectRequestParser
+import ru.ilya174.mobilebot11.core.AndroidProjectTaskRunner
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -45,6 +47,7 @@ class MainActivity : Activity() {
     private val taskExecutor by lazy { TaskExecutor(this) }
     private val projectGenerator = LocalProjectGenerator()
     private val projectArchiveWriter by lazy { ProjectArchiveWriter(this) }
+    private val androidProjectTaskRunner by lazy { AndroidProjectTaskRunner(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -213,69 +216,63 @@ class MainActivity : Activity() {
                     "llama.cpp недоступен — использован встроенный шаблонный план"
                 }
 
-                if (taskExecutor.canCreateHtml(description)) {
-                    val running = TaskStateMachine.transition(created, TaskStatus.RUNNING)
-                    repository.update(running)
-                    statusText.text = "Генерирую файлы проекта локальной моделью и собираю ZIP…"
-                    renderTasks()
-                    executor.execute {
-                        val generatedProject = runCatching {
-                            projectGenerator.generate(description)
-                        }
-                        val artifact = generatedProject.mapCatching { project ->
-                            projectArchiveWriter.createArchive(project)
-                        }
-                        val finished = if (artifact.isSuccess) {
-                            TaskStateMachine.transition(
-                                running,
-                                TaskStatus.COMPLETED,
-                                artifactUri = artifact.getOrNull()
-                            )
-                        } else {
-                            TaskStateMachine.transition(
-                                running,
-                                TaskStatus.FAILED,
-                                error = artifact.exceptionOrNull()?.message ?: "Не удалось собрать архив проекта"
-                            )
-                        }
-                        repository.update(finished)
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) return@runOnUiThread
-                            statusText.text = if (artifact.isSuccess) {
-                                val projectStatus = generatedProject.getOrNull()?.let { project ->
-                                    "Создано файлов: ${project.files.size}. ${project.summary}"
-                                } ?: "Проект создан."
-                                "ZIP-архив проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus"
-                            } else {
-                                "Не удалось сохранить файл: ${finished.error}"
-                            }
-                            renderTasks()
-                        }
+                when {
+                    AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
+                        executeAndroidProject(created, description, plannerStatus)
+                    taskExecutor.canCreateHtml(description) ->
+                        executeHtmlProject(created, description, plannerStatus)
+                    else -> {
+                        statusText.text = "$plannerStatus. Автовыполнение этого типа задач пока не подключено."
+                        renderTasks()
                     }
-                } else {
-                    statusText.text = "$plannerStatus. Автовыполнение этого типа задач пока не подключено."
-                    renderTasks()
                 }
             }
         }
     }
 
-    private fun retryTask(task: AgentTask) {
-        val running = runCatching {
-            val planned = TaskStateMachine.transition(task, TaskStatus.PLANNED)
-            TaskStateMachine.transition(planned, TaskStatus.RUNNING)
-        }.getOrElse {
-            statusText.text = "Не удалось перезапустить задачу: ${it.message}"
-            return
-        }
+    private fun executeAndroidProject(task: AgentTask, description: String, plannerStatus: String) {
+        val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
         repository.update(running)
-        statusText.text = "Повторно выполняю задачу локальной моделью…"
+        statusText.text = "Создаю безопасный Android-шаблон и собираю ZIP…"
         renderTasks()
 
         executor.execute {
-            val generatedProject = runCatching {
-                projectGenerator.generate(task.description)
+            val generated = runCatching { androidProjectTaskRunner.generate(description) }
+            val finished = if (generated.isSuccess) {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.COMPLETED,
+                    artifactUri = generated.getOrNull()?.artifactUri
+                )
+            } else {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.FAILED,
+                    error = generated.exceptionOrNull()?.message ?: "Не удалось создать Android-проект"
+                )
             }
+            repository.update(finished)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = generated.fold(
+                    onSuccess = {
+                        "Android-проект «${it.projectName}»: ${it.fileCount} файлов. ZIP сохранён в Downloads/MobileBot11. $plannerStatus"
+                    },
+                    onFailure = { "Не удалось создать Android-проект: ${finished.error}" }
+                )
+                renderTasks()
+            }
+        }
+    }
+
+    private fun executeHtmlProject(task: AgentTask, description: String, plannerStatus: String) {
+        val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
+        repository.update(running)
+        statusText.text = "Генерирую файлы веб-проекта и собираю ZIP…"
+        renderTasks()
+
+        executor.execute {
+            val generatedProject = runCatching { projectGenerator.generate(description) }
             val artifact = generatedProject.mapCatching { project ->
                 projectArchiveWriter.createArchive(project)
             }
@@ -299,7 +296,63 @@ class MainActivity : Activity() {
                     val projectStatus = generatedProject.getOrNull()?.let { project ->
                         "Создано файлов: ${project.files.size}. ${project.summary}"
                     } ?: "Проект создан."
-                    "Повторная генерация завершена. ZIP сохранён в Downloads/MobileBot11. $projectStatus"
+                    "ZIP-архив веб-проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus"
+                } else {
+                    "Не удалось сохранить файл: ${finished.error}"
+                }
+                renderTasks()
+            }
+        }
+    }
+
+    private fun retryTask(task: AgentTask) {
+        val isAndroidProject = AndroidProjectRequestParser.isAndroidProjectRequest(task.description)
+        if (!isAndroidProject && !taskExecutor.canCreateHtml(task.description)) {
+            statusText.text = "Для этого типа задач повторное выполнение пока недоступно."
+            return
+        }
+        val running = runCatching {
+            val planned = TaskStateMachine.transition(task, TaskStatus.PLANNED)
+            TaskStateMachine.transition(planned, TaskStatus.RUNNING)
+        }.getOrElse {
+            statusText.text = "Не удалось перезапустить задачу: ${it.message}"
+            return
+        }
+        repository.update(running)
+        statusText.text = if (isAndroidProject) {
+            "Повторно создаю Android-шаблон…"
+        } else {
+            "Повторно выполняю веб-проект локальной моделью…"
+        }
+        renderTasks()
+
+        executor.execute {
+            val artifact = runCatching {
+                if (isAndroidProject) {
+                    androidProjectTaskRunner.generate(task.description).artifactUri
+                } else {
+                    val project = projectGenerator.generate(task.description)
+                    projectArchiveWriter.createArchive(project)
+                }
+            }
+            val finished = if (artifact.isSuccess) {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.COMPLETED,
+                    artifactUri = artifact.getOrNull()
+                )
+            } else {
+                TaskStateMachine.transition(
+                    running,
+                    TaskStatus.FAILED,
+                    error = artifact.exceptionOrNull()?.message ?: "Не удалось повторно создать проект"
+                )
+            }
+            repository.update(finished)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = if (artifact.isSuccess) {
+                    "Повторная генерация завершена. ZIP сохранён в Downloads/MobileBot11."
                 } else {
                     "Повторная генерация не удалась: ${finished.error}"
                 }
@@ -493,7 +546,7 @@ class MainActivity : Activity() {
                     setTextColor(Color.rgb(180, 55, 55)); setPadding(0, dp(8), 0, 0)
                 })
             }
-            if (task.status == TaskStatus.FAILED && taskExecutor.canCreateHtml(task.description)) {
+            if (task.status == TaskStatus.FAILED && (AndroidProjectRequestParser.isAndroidProjectRequest(task.description) || taskExecutor.canCreateHtml(task.description))) {
                 card.addView(Button(this).apply {
                     text = "Повторить генерацию"
                     setOnClickListener { retryTask(task) }
@@ -508,7 +561,7 @@ class MainActivity : Activity() {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         runCatching { startActivity(intent) }.onFailure {
-                            statusText.text = "Не найдено приложение для открытия HTML"
+                            statusText.text = "Не найдено приложение для открытия этого файла"
                         }
                     }
                 })
