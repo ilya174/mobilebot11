@@ -139,6 +139,51 @@ class GitHubSync(private val context: Context) {
      * Publishes an artifact only to a fresh agent branch and opens a PR.
      * This method never writes to main and never merges the PR.
      */
+    /**
+     * Starts a cloud build from validated metadata only. A fresh branch is
+     * created from main and receives one JSON request; no project source,
+     * Gradle script, shell command or arbitrary file is uploaded.
+     */
+    fun submitAndroidBuildRequest(taskId: String, description: String, token: String): String {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
+        val spec = AndroidProjectRequestParser.createSpec(description)
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(60)
+            .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
+        val suffix = System.currentTimeMillis()
+        val branch = "agent/build-request-$safeId-$suffix"
+        val path = "build-requests/$safeId-$suffix.json"
+
+        val mainRefConnection = openConnection("$API/repos/$REPOSITORY/git/ref/heads/$BRANCH", token, "GET")
+        val mainSha = try {
+            val code = mainRefConnection.responseCode
+            val response = readResponse(mainRefConnection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            JSONObject(response).optJSONObject("object")?.optString("sha")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("GitHub не вернул SHA основной ветки")
+        } finally {
+            mainRefConnection.disconnect()
+        }
+
+        postJson("$API/repos/$REPOSITORY/git/refs", token, JSONObject().apply {
+            put("ref", "refs/heads/$branch")
+            put("sha", mainSha)
+        })
+
+        val request = JSONObject().apply {
+            put("project_name", spec.projectName)
+            put("package_name", spec.packageName)
+            put("app_label", spec.appLabel)
+            put("description", spec.description)
+        }.toString(2)
+        putJson("$API/repos/$REPOSITORY/contents/$path", token, JSONObject().apply {
+            put("message", "Request fixed-template Android APK build")
+            put("branch", branch)
+            put("content", Base64.encodeToString(request.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+        })
+        return branch
+    }
+
     fun uploadArtifact(uri: Uri, taskId: String, token: String, extension: String = "html"): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
         require(extension in setOf("html", "zip")) { "Недопустимый тип публикуемого артефакта" }
