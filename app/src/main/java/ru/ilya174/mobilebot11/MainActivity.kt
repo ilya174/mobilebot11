@@ -20,6 +20,7 @@ import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
+import ru.ilya174.mobilebot11.core.DocxArtifactWriter
 import ru.ilya174.mobilebot11.core.LocalProjectGenerator
 import ru.ilya174.mobilebot11.core.ProjectArchiveWriter
 import ru.ilya174.mobilebot11.core.AgentTask
