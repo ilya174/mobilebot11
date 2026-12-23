@@ -35,8 +35,8 @@ object XlsxDocumentBuilder {
                 "В таблице допускается от 1 до $MAX_COLUMNS столбцов"
             }
             rows = parsed.drop(1).map { row ->
-                require(row.size <= MAX_COLUMNS) { "Слишком много столбцов" }
-                row.take(headers.size).map(String::trim) + List((headers.size - row.size).coerceAtLeast(0)) { "" }
+                require(row.size <= headers.size) { "В строке больше ячеек, чем заголовков" }
+                row.map(String::trim) + List(headers.size - row.size) { "" }
             }
         } else {
             headers = listOf("№", "Пункт")
@@ -141,18 +141,29 @@ object XlsxDocumentBuilder {
         return result.reverse().toString()
     }
 
-    private fun escapeXml(value: String): String = buildString {
-        value.forEach { char ->
+    private fun escapeXml(value: String): String {
+        val result = StringBuilder()
+        var index = 0
+        while (index < value.length) {
+            val char = value[index]
             when {
-                char == '&' -> append("&amp;")
-                char == '<' -> append("&lt;")
-                char == '>' -> append("&gt;")
-                char == '"' -> append("&quot;")
-                char == '\'' -> append("&apos;")
+                char == '&' -> result.append("&amp;")
+                char == '<' -> result.append("&lt;")
+                char == '>' -> result.append("&gt;")
+                char == '"' -> result.append("&quot;")
+                char == '\'' -> result.append("&apos;")
                 char == '\t' || char == '\n' || char == '\r' ||
-                    char.code in 0x20..0xD7FF || char.code in 0xE000..0xFFFD -> append(char)
-                else -> append(' ')
+                    char.code in 0x20..0xD7FF || char.code in 0xE000..0xFFFD -> result.append(char)
+                Character.isHighSurrogate(char) && index + 1 < value.length &&
+                    Character.isLowSurrogate(value[index + 1]) -> {
+                    result.append(char)
+                    index++
+                    result.append(value[index])
+                }
+                else -> result.append(' ')
             }
+            index++
         }
+        return result.toString()
     }
 }
