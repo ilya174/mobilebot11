@@ -6,7 +6,8 @@ data class AgentTask(
     val status: TaskStatus,
     val createdAt: Long,
     val steps: List<String> = emptyList(),
-    val error: String? = null
+    val error: String? = null,
+    val artifactUri: String? = null
 )
 
 enum class TaskStatus(val title: String) {
