@@ -28,4 +28,13 @@ token needs repository Contents write access to submit a request and Actions
 read access to inspect and download the workflow artifact. The signed artifact
 download URL is fetched without forwarding the GitHub token.
 
-Supported functional templates are limited to four safe variants:\n\n- starter: displays the task description;\n- counter: increment/reset counter;\n- notes: editable note saved in app preferences;\n- todo: add items to an in-memory task list.\n\nThe app selects a template from a small set of task keywords. No arbitrary Kotlin,\nGradle scripts, shell commands, libraries or dependencies are accepted. These\nare useful starter functions, not unrestricted natural-language app generation.
+Supported functional templates are limited to four safe variants:
+
+- starter: displays the task description;
+- counter: increment/reset counter;
+- notes: editable note saved in app preferences;
+- todo: add items to an in-memory task list.
+
+The app selects a template from a small set of task keywords. No arbitrary Kotlin,
+Gradle scripts, shell commands, libraries or dependencies are accepted. These
+are useful starter functions, not unrestricted natural-language app generation.
