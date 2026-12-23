@@ -1,0 +1,7 @@
+{
+  "project_name": "MobileBot11 Tasks",
+  "package_name": "ru.ilya174.tasks",
+  "app_label": "Список задач",
+  "description": "Простой список задач",
+  "template_id": "todo"
+}
