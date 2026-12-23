@@ -11,7 +11,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 class XlsxDocumentBuilderTest {
     @Test fun createsValidWorkbookWithEscapedInlineStrings() {
         val bytes = XlsxDocumentBuilder.build(
-            XlsxDocument("Расходы & план", listOf("Товар", "Цена"), listOf(listOf("Кофе <арабика>", "=1+1")))
+            XlsxDocument("Расходы & план", listOf("Товар", "Цена"), listOf(listOf("Кофе ☕ <арабика>", "=1+1")))
         )
         val entries = readEntries(bytes)
         assertEquals(
@@ -25,7 +25,7 @@ class XlsxDocumentBuilderTest {
             entries.keys
         )
         val sheet = entries.getValue("xl/worksheets/sheet1.xml")
-        assertTrue(sheet.contains("Кофе &lt;арабика&gt;"))
+        assertTrue(sheet.contains("Кофе ☕ &lt;арабика&gt;"))
         assertTrue(sheet.contains("Расходы")) // title is used by request parsing; workbook data remains safe inline text
         assertTrue(sheet.contains("r=\"B2\" t=\"inlineStr\""))
         assertTrue(sheet.contains("B3"))
@@ -53,6 +53,11 @@ class XlsxDocumentBuilderTest {
         val document = XlsxDocumentBuilder.fromRequest("Список покупок\nМолоко\nХлеб")
         assertEquals(listOf("№", "Пункт"), document.headers)
         assertEquals(listOf(listOf("1", "Молоко"), listOf("2", "Хлеб")), document.rows)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsRowsWithMoreCellsThanHeader() {
+        XlsxDocumentBuilder.fromRequest("Таблица\nИмя;Количество\nБолты;10;лишнее")
     }
 
     @Test(expected = IllegalArgumentException::class)
