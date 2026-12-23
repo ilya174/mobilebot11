@@ -44,8 +44,8 @@ class PdfDocumentLayoutTest {
         assertTrue(error is IllegalArgumentException)
     }
 
-    @Test fun rejectsDocumentsBeyondPageLimit() {
-        val document = PdfDocumentContent("Большой документ", (1..2100).map { "Строка $it" })
+    @Test fun rejectsOversizedContentEvenWhenConstructedDirectly() {
+        val document = PdfDocumentContent("Большой документ", listOf("x".repeat(40_001)))
         val error = runCatching { PdfDocumentLayout.layout(document) }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
     }
