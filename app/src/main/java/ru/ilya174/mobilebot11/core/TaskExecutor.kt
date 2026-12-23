@@ -22,6 +22,14 @@ class TaskExecutor(private val context: Context) {
             (creationKeywords.any { keyword -> text.contains(keyword) } || text.contains("файл"))
     }
 
+    fun canCreateXlsx(description: String): Boolean {
+        val text = description.lowercase()
+        val spreadsheetKeywords = listOf("xlsx", "excel", "эксель", "электронную таблицу", "электронная таблица")
+        val creationKeywords = listOf("создай", "создать", "сделай", "сделать", "подготовь", "generate", "create", "write")
+        return spreadsheetKeywords.any { keyword -> text.contains(keyword) } &&
+            (creationKeywords.any { keyword -> text.contains(keyword) } || text.contains("файл"))
+    }
+
     fun canCreateHtml(description: String): Boolean {
         val text = description.lowercase()
         return listOf("html", "сайт", "страниц", "веб", "web", "лендинг", "landing")
