@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Build a deterministic Android starter project from untrusted JSON metadata."""
+"""Build a deterministic Android app from bounded metadata and an allowlisted template."""
 from __future__ import annotations
 import json, re, sys, xml.sax.saxutils
 from pathlib import Path
 
 PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){1,7}$")
 PROJECT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{1,39}$")
+TEMPLATES = {"starter", "counter", "notes", "todo"}
 
 def validate_request(raw: object) -> dict[str, str]:
-    required = {"project_name", "package_name", "app_label", "description"}
+    required = {"project_name", "package_name", "app_label", "description", "template_id"}
     if not isinstance(raw, dict) or set(raw) != required:
-        raise ValueError("Request must contain exactly four approved metadata fields")
+        raise ValueError("Request must contain exactly five approved metadata fields")
     values = {}
     for key, value in raw.items():
         if not isinstance(value, str):
@@ -27,7 +28,162 @@ def validate_request(raw: object) -> dict[str, str]:
         raise ValueError("Invalid app_label length")
     if not 1 <= len(values["description"]) <= 160:
         raise ValueError("Invalid description length")
+    if values["template_id"] not in TEMPLATES:
+        raise ValueError("Unsupported template_id")
     return values
+
+def activity_source(spec: dict[str, str]) -> str:
+    package = spec["package_name"]
+    if spec["template_id"] == "counter":
+        return f'''package {package}
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+class MainActivity : Activity() {{
+    private var count = 0
+    private lateinit var countView: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        count = savedInstanceState?.getInt("count") ?: 0
+        val root = LinearLayout(this).apply {{
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+        }}
+        countView = TextView(this).apply {{
+            textSize = 48f
+            gravity = Gravity.CENTER
+            text = count.toString()
+        }}
+        val add = Button(this).apply {{
+            text = "Добавить"
+            setOnClickListener {{ count++; countView.text = count.toString() }}
+        }}
+        val reset = Button(this).apply {{
+            text = "Сбросить"
+            setOnClickListener {{ count = 0; countView.text = "0" }}
+        }}
+        root.addView(countView)
+        root.addView(add)
+        root.addView(reset)
+        setContentView(root)
+    }}
+
+    override fun onSaveInstanceState(outState: Bundle) {{
+        outState.putInt("count", count)
+        super.onSaveInstanceState(outState)
+    }}
+}}
+'''
+    if spec["template_id"] == "notes":
+        return f'''package {package}
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+
+class MainActivity : Activity() {{
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        val preferences = getSharedPreferences("notes", MODE_PRIVATE)
+        val root = LinearLayout(this).apply {{
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(24, 24, 24, 24)
+        }}
+        val note = EditText(this).apply {{
+            hint = "Напишите заметку"
+            minLines = 5
+            setText(preferences.getString("note", ""))
+        }}
+        val save = Button(this).apply {{
+            text = "Сохранить"
+            setOnClickListener {{
+                preferences.edit().putString("note", note.text.toString()).apply()
+                Toast.makeText(this@MainActivity, "Заметка сохранена", Toast.LENGTH_SHORT).show()
+            }}
+        }}
+        root.addView(note, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        root.addView(save)
+        setContentView(root)
+    }}
+}}
+'''
+    if spec["template_id"] == "todo":
+        return f'''package {package}
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {{
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        val root = LinearLayout(this).apply {{
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 20, 20, 20)
+        }}
+        val input = EditText(this).apply {{ hint = "Новая задача" }}
+        val add = Button(this).apply {{ text = "Добавить задачу" }}
+        val items = LinearLayout(this).apply {{ orientation = LinearLayout.VERTICAL }}
+        add.setOnClickListener {{
+            val value = input.text.toString().trim()
+            if (value.isNotEmpty()) {{
+                items.addView(TextView(this@MainActivity).apply {{
+                    text = "• " + value
+                    textSize = 18f
+                    setPadding(8, 12, 8, 12)
+                }}, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                input.text.clear()
+            }}
+        }}
+        val scroll = ScrollView(this).apply {{ addView(items) }}
+        root.addView(input)
+        root.addView(add)
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        setContentView(root)
+    }}
+}}
+'''
+    return f'''package {package}
+
+import android.app.Activity
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.TextView
+
+class MainActivity : Activity() {{
+    override fun onCreate(savedInstanceState: Bundle?) {{
+        super.onCreate(savedInstanceState)
+        val content = TextView(this).apply {{
+            text = getString(R.string.app_description)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+        }}
+        setContentView(content)
+    }}
+}}
+'''
 
 def generate_files(spec: dict[str, str]) -> dict[str, str]:
     package = spec["package_name"]
@@ -55,13 +211,8 @@ def generate_files(spec: dict[str, str]) -> dict[str, str]:
         '</intent-filter></activity>\n </application>\n</manifest>\n',
       "app/src/main/res/values/strings.xml": '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
         f' <string name="app_name">{label}</string>\n <string name="app_description">{description}</string>\n</resources>\n',
-      source_path: f"package {package}\n\n"
-        "import android.app.Activity\nimport android.os.Bundle\nimport android.view.Gravity\nimport android.widget.TextView\n\n"
-        "class MainActivity : Activity() {\n override fun onCreate(savedInstanceState: Bundle?) {\n"
-        "  super.onCreate(savedInstanceState)\n  val content = TextView(this).apply {\n"
-        "   text = getString(R.string.app_description)\n   textSize = 18f\n   gravity = Gravity.CENTER\n"
-        "   setPadding(32, 32, 32, 32)\n  }\n  setContentView(content)\n }\n}\n",
-      "README.md": f"# {spec['project_name']}\n\n{spec['description']}\n\n## Build\n\n"
+      source_path: activity_source(spec),
+      "README.md": f"# {spec['project_name']}\n\n{spec['description']}\n\nTemplate: {spec['template_id']}\n\n## Build\n\n"
         "- JDK 17\n- Android SDK Platform 35\n- Android Gradle Plugin 8.7.3\n- Gradle 8.9\n\n"
         "Run gradle assembleDebug with Android SDK configured. The APK is at app/build/outputs/apk/debug/app-debug.apk.\n"
     }

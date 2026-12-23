@@ -11,7 +11,8 @@ data class AndroidProjectSpec(
     val projectName: String,
     val packageName: String,
     val appLabel: String,
-    val description: String
+    val description: String,
+    val templateId: String = "starter"
 )
 
 data class AndroidProjectFile(
@@ -30,6 +31,7 @@ object AndroidProjectSpecValidator {
         "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,7}$"
     )
     private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")
+    private val supportedTemplates = setOf("starter", "counter", "notes", "todo")
 
     fun validate(spec: AndroidProjectSpec): AndroidProjectSpec {
         require(spec.projectName == spec.projectName.trim() &&
@@ -47,6 +49,9 @@ object AndroidProjectSpecValidator {
         require(spec.description.isNotBlank() && spec.description.length <= 160 &&
             spec.description.none { it.isISOControl() }) {
             "Описание должно содержать от 1 до 160 печатных символов"
+        }
+        require(spec.templateId in supportedTemplates) {
+            "Неподдерживаемый тип Android-приложения"
         }
         return spec
     }
@@ -161,30 +166,7 @@ object AndroidProjectTemplateGenerator {
                 </resources>
                 """.trimIndent() + "\n"
             ),
-            AndroidProjectFile(
-                sourcePath,
-                """
-                package ${spec.packageName}
-
-                import android.app.Activity
-                import android.os.Bundle
-                import android.view.Gravity
-                import android.widget.TextView
-
-                class MainActivity : Activity() {
-                    override fun onCreate(savedInstanceState: Bundle?) {
-                        super.onCreate(savedInstanceState)
-                        val content = TextView(this).apply {
-                            text = getString(R.string.app_description)
-                            textSize = 18f
-                            gravity = Gravity.CENTER
-                            setPadding(32, 32, 32, 32)
-                        }
-                        setContentView(content)
-                    }
-                }
-                """.trimIndent() + "\n"
-            ),
+            AndroidProjectFile(sourcePath, activitySource(spec)),
             AndroidProjectFile(
                 "README.md",
                 """
@@ -211,6 +193,163 @@ object AndroidProjectTemplateGenerator {
         validateGeneratedFiles(files)
         return AndroidProjectTemplate(spec.projectName, spec.packageName, files)
     }
+
+    private fun activitySource(spec: AndroidProjectSpec): String = when (spec.templateId) {
+        "counter" -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.view.Gravity
+            import android.widget.Button
+            import android.widget.LinearLayout
+            import android.widget.TextView
+
+            class MainActivity : Activity() {
+                private var count = 0
+                private lateinit var countView: TextView
+
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    count = savedInstanceState?.getInt("count") ?: 0
+                    val root = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(32, 32, 32, 32)
+                    }
+                    countView = TextView(this).apply {
+                        textSize = 48f
+                        gravity = Gravity.CENTER
+                        text = count.toString()
+                    }
+                    val add = Button(this).apply {
+                        text = "Добавить"
+                        setOnClickListener { count++; countView.text = count.toString() }
+                    }
+                    val reset = Button(this).apply {
+                        text = "Сбросить"
+                        setOnClickListener { count = 0; countView.text = "0" }
+                    }
+                    root.addView(countView)
+                    root.addView(add)
+                    root.addView(reset)
+                    setContentView(root)
+                }
+
+                override fun onSaveInstanceState(outState: Bundle) {
+                    outState.putInt("count", count)
+                    super.onSaveInstanceState(outState)
+                }
+            }
+        """.trimIndent() + "\n"
+        "notes" -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.view.Gravity
+            import android.widget.Button
+            import android.widget.EditText
+            import android.widget.LinearLayout
+            import android.widget.Toast
+
+            class MainActivity : Activity() {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    val preferences = getSharedPreferences("notes", MODE_PRIVATE)
+                    val root = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(24, 24, 24, 24)
+                    }
+                    val note = EditText(this).apply {
+                        hint = "Напишите заметку"
+                        minLines = 5
+                        setText(preferences.getString("note", ""))
+                    }
+                    val save = Button(this).apply {
+                        text = "Сохранить"
+                        setOnClickListener {
+                            preferences.edit().putString("note", note.text.toString()).apply()
+                            Toast.makeText(this@MainActivity, "Заметка сохранена", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    root.addView(note, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                    ))
+                    root.addView(save)
+                    setContentView(root)
+                }
+            }
+        """.trimIndent() + "\n"
+        "todo" -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.view.Gravity
+            import android.view.ViewGroup
+            import android.widget.Button
+            import android.widget.EditText
+            import android.widget.LinearLayout
+            import android.widget.ScrollView
+            import android.widget.TextView
+
+            class MainActivity : Activity() {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    val root = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(20, 20, 20, 20)
+                    }
+                    val input = EditText(this).apply { hint = "Новая задача" }
+                    val add = Button(this).apply { text = "Добавить задачу" }
+                    val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    add.setOnClickListener {
+                        val value = input.text.toString().trim()
+                        if (value.isNotEmpty()) {
+                            items.addView(TextView(this@MainActivity).apply {
+                                text = "• " + value
+                                textSize = 18f
+                                setPadding(8, 12, 8, 12)
+                            }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                            input.text.clear()
+                        }
+                    }
+                    val scroll = ScrollView(this).apply { addView(items) }
+                    root.addView(input)
+                    root.addView(add)
+                    root.addView(scroll, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                    ))
+                    setContentView(root)
+                }
+            }
+        """.trimIndent() + "\n"
+        else -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.view.Gravity
+            import android.widget.TextView
+
+            class MainActivity : Activity() {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    val content = TextView(this).apply {
+                        text = getString(R.string.app_description)
+                        textSize = 18f
+                        gravity = Gravity.CENTER
+                        setPadding(32, 32, 32, 32)
+                    }
+                    setContentView(content)
+                }
+            }
+        """.trimIndent() + "\n"
+    }
+
+    private val SUPPORTED_TEMPLATES = setOf("starter", "counter", "notes", "todo")
 
     private fun validateGeneratedFiles(files: List<AndroidProjectFile>) {
         require(files.size == EXPECTED_FILE_COUNT) { "Шаблон содержит неожиданное число файлов" }

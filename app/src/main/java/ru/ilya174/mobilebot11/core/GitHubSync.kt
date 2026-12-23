@@ -317,6 +317,7 @@ class GitHubSync(private val context: Context) {
             put("package_name", spec.packageName)
             put("app_label", spec.appLabel)
             put("description", spec.description)
+            put("template_id", spec.templateId)
         }.toString(2)
         putJson("$API/repos/$REPOSITORY/contents/$path", token, JSONObject().apply {
             put("message", "Request fixed-template Android APK build")

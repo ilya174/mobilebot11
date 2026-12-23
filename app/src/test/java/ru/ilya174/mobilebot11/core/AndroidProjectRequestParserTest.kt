@@ -25,12 +25,40 @@ class AndroidProjectRequestParserTest {
     }
 
     @Test
-    fun createsValidatedFixedTemplateMetadata() {
+    fun createsValidatedNotesTemplateMetadata() {
         val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение для заметок")
         assertEquals("MobileBot11 Starter", spec.projectName)
         assertEquals("ru.ilya174.generated.starter", spec.packageName)
         assertEquals("Создай Android-приложение для заметок", spec.description)
+        assertEquals("notes", spec.templateId)
+        assertEquals("Заметки", spec.appLabel)
         assertEquals(spec, AndroidProjectSpecValidator.validate(spec))
+    }
+
+    @Test
+    fun selectsCounterTemplate() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение счётчик")
+        assertEquals("counter", spec.templateId)
+        assertEquals("Счётчик", spec.appLabel)
+    }
+
+    @Test
+    fun selectsTaskListTemplate() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение список задач")
+        assertEquals("todo", spec.templateId)
+        assertEquals("Список задач", spec.appLabel)
+    }
+
+    @Test
+    fun usesStarterForUnmatchedAndroidRequests() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение для чтения")
+        assertEquals("starter", spec.templateId)
+    }
+
+    @Test
+    fun recognizesConciseAndroidTemplateRequests() {
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android счётчик"))
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android заметки"))
     }
 
     @Test
