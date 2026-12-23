@@ -88,7 +88,7 @@ class LocalLlamaGateway(
         val json = JSONObject(raw.substring(start, end + 1))
         val sectionsJson = json.optJSONArray("sections") ?: JSONArray()
         val sections = (0 until sectionsJson.length())
-            .mapNotNull { sectionsJson.optString(it).trim().takeIf(String::isNotBlank) }
+            .mapNotNull { index -> sectionsJson.optString(index).trim().takeIf { it.isNotBlank() } }
             .map { it.take(500) }
             .take(4)
 
