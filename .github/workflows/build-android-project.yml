@@ -1,0 +1,64 @@
+name: Build generated Android starter APK
+
+on:
+  push:
+    branches:
+      - "agent/build-request-*"
+    paths:
+      - "build-requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: generated-android-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout request branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate and generate fixed project
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          requests=(build-requests/*.json)
+          if [ "${#requests[@]}" -ne 1 ]; then
+            echo "Expected exactly one build request JSON file" >&2
+            exit 1
+          fi
+          python -m unittest discover -s tools/tests -v
+          python tools/build_android_project.py "${requests[0]}" generated-project
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK Platform 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        working-directory: generated-project
+        run: gradle --no-daemon assembleDebug
+      - name: Upload generated APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilebot11-generated-apk-${{ github.run_number }}
+          path: generated-project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
