@@ -329,7 +329,7 @@ class GitHubSync(private val context: Context) {
 
     fun uploadArtifact(uri: Uri, taskId: String, token: String, extension: String = "html"): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
-        require(extension in setOf("html", "zip")) { "Недопустимый тип публикуемого артефакта" }
+        require(extension in setOf("html", "zip", "docx", "xlsx")) { "Недопустимый тип публикуемого артефакта" }
         val bytes = context.contentResolver.openInputStream(uri)?.use {
             readLimited(it, MAX_UPLOAD_BYTES)
         } ?: throw IllegalStateException("Не удалось прочитать файл результата")
@@ -474,6 +474,8 @@ class GitHubSync(private val context: Context) {
     private fun mimeType(name: String): String = when (name.substringAfterLast(".", "").lowercase()) {
         "html", "htm" -> "text/html"
         "zip" -> "application/zip"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         "txt", "md", "kt", "java", "json", "xml", "css", "js" -> "text/plain"
         "pdf" -> "application/pdf"
         "png" -> "image/png"
