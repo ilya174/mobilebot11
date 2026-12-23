@@ -25,6 +25,7 @@ import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.DocxArtifactWriter
 import ru.ilya174.mobilebot11.core.XlsxArtifactWriter
+import ru.ilya174.mobilebot11.core.PdfArtifactWriter
 import ru.ilya174.mobilebot11.core.LocalProjectGenerator
 import ru.ilya174.mobilebot11.core.ProjectArchiveWriter
 import ru.ilya174.mobilebot11.core.AgentTask
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
     private val androidBuildRequestStore by lazy { AndroidBuildRequestStore(this) }
     private val docxArtifactWriter by lazy { DocxArtifactWriter(this) }
     private val xlsxArtifactWriter by lazy { XlsxArtifactWriter(this) }
+    private val pdfArtifactWriter by lazy { PdfArtifactWriter(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -266,6 +268,8 @@ class MainActivity : Activity() {
                         executeAndroidProject(created, description, plannerStatus)
                     taskExecutor.canCreateHtml(description) ->
                         executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
+                    taskExecutor.canCreatePdf(description) ->
+                        executePdfArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateXlsx(description) ->
                         executeXlsxArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateDocx(description) ->
@@ -380,6 +384,31 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun executePdfArtifact(task: AgentTask, description: String, plannerStatus: String) {
+        val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
+        repository.update(running)
+        statusText.text = "Создаю PDF-документ…"
+        renderTasks()
+        executor.execute {
+            val artifact = runCatching { pdfArtifactWriter.create(description) }
+            val finished = if (artifact.isSuccess) {
+                TaskStateMachine.transition(running, TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
+            } else {
+                TaskStateMachine.transition(running, TaskStatus.FAILED,
+                    error = artifact.exceptionOrNull()?.message ?: "Не удалось создать PDF")
+            }
+            repository.update(finished)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = artifact.fold(
+                    onSuccess = { "PDF-документ сохранён в Downloads/MobileBot11. $plannerStatus" },
+                    onFailure = { "Не удалось создать PDF: ${finished.error}" }
+                )
+                renderTasks()
+            }
+        }
+    }
+
     private fun executeXlsxArtifact(task: AgentTask, description: String, plannerStatus: String) {
         val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
         repository.update(running)
@@ -407,9 +436,10 @@ class MainActivity : Activity() {
 
     private fun retryTask(task: AgentTask) {
         val isAndroidProject = AndroidProjectRequestParser.isAndroidProjectRequest(task.description)
+        val isPdf = taskExecutor.canCreatePdf(task.description)
         val isXlsx = taskExecutor.canCreateXlsx(task.description)
         val isDocx = taskExecutor.canCreateDocx(task.description)
-        if (!isAndroidProject && !isXlsx && !isDocx && !taskExecutor.canCreateHtml(task.description)) {
+        if (!isAndroidProject && !isPdf && !isXlsx && !isDocx && !taskExecutor.canCreateHtml(task.description)) {
             statusText.text = "Для этого типа задач повторное выполнение пока недоступно."
             return
         }
@@ -423,6 +453,7 @@ class MainActivity : Activity() {
         repository.update(running)
         statusText.text = when {
             isAndroidProject -> "Повторно создаю Android-шаблон…"
+            isPdf -> "Повторно создаю PDF-документ…"
             isXlsx -> "Повторно создаю таблицу Excel…"
             isDocx -> "Повторно создаю документ Word…"
             else -> "Повторно выполняю веб-проект локальной моделью…"
@@ -433,6 +464,7 @@ class MainActivity : Activity() {
             val artifact = runCatching {
                 when {
                     isAndroidProject -> androidProjectTaskRunner.generate(task.description).artifactUri
+                    isPdf -> pdfArtifactWriter.create(task.description)
                     isXlsx -> xlsxArtifactWriter.create(task.description)
                     isDocx -> docxArtifactWriter.create(task.description)
                     else -> {
@@ -458,7 +490,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 statusText.text = if (artifact.isSuccess) {
-                    "Повторная генерация завершена. ZIP сохранён в Downloads/MobileBot11."
+                    if (isPdf) "PDF-документ повторно создан и сохранён в Downloads/MobileBot11." else "Повторная генерация завершена. Артефакт сохранён в Downloads/MobileBot11."
                 } else {
                     "Повторная генерация не удалась: ${finished.error}"
                 }
