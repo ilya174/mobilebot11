@@ -220,7 +220,7 @@ class GitHubSync(private val context: Context) {
         }
 
         val archiveBytes = downloadSignedArtifact(redirect)
-        val apkBytes = extractExpectedApk(archiveBytes)
+        val apkBytes = AndroidApkArtifactExtractor.extract(archiveBytes)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "MobileBot11-$runId.apk")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
@@ -263,7 +263,7 @@ class GitHubSync(private val context: Context) {
             try {
                 val code = connection.responseCode
                 if (code in 200..299) {
-                    return connection.inputStream.use { readLimited(it, MAX_ACTION_ARTIFACT_BYTES) }
+                    return connection.inputStream.use { readLimited(it, AndroidApkArtifactExtractor.MAX_ARCHIVE_BYTES) }
                 }
                 if (code in setOf(301, 302, 303, 307, 308) && attempt < 2) {
                     current = connection.getHeaderField("Location")
@@ -277,32 +277,6 @@ class GitHubSync(private val context: Context) {
             }
         }
         throw IllegalStateException("Слишком много перенаправлений при загрузке APK")
-    }
-
-    private fun extractExpectedApk(archive: ByteArray): ByteArray {
-        require(archive.isNotEmpty() && archive.size <= MAX_ACTION_ARTIFACT_BYTES) {
-            "Архив APK пуст или превышает лимит"
-        }
-        val apk = ByteArrayOutputStream()
-        java.util.zip.ZipInputStream(archive.inputStream()).use { zip ->
-            val entry = zip.nextEntry ?: throw IllegalStateException("Архив GitHub пуст")
-            require(entry.name == "app-debug.apk" && !entry.isDirectory) {
-                "В артефакте найден неожиданный файл"
-            }
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            var total = 0
-            while (true) {
-                val count = zip.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= MAX_APK_BYTES) { "APK превышает допустимый размер 80 МБ" }
-                apk.write(buffer, 0, count)
-            }
-            zip.closeEntry()
-            require(zip.nextEntry == null) { "В артефакте присутствуют лишние файлы" }
-        }
-        require(apk.size() > 0) { "GitHub вернул пустой APK" }
-        return apk.toByteArray()
     }
 
     fun submitAndroidBuildRequest(taskId: String, description: String, token: String): String {
@@ -504,7 +478,7 @@ class GitHubSync(private val context: Context) {
         const val BRANCH = "main"
         const val API = "https://api.github.com"
         const val API_HOST = "api.github.com"
-        const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024\n        const val MAX_ACTION_ARTIFACT_BYTES = 100 * 1024 * 1024\n        const val MAX_APK_BYTES = 80 * 1024 * 1024
+        const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
         const val MAX_DOWNLOAD_BYTES = 1024 * 1024
         const val MAX_DOWNLOAD_RESPONSE_BYTES = 2 * 1024 * 1024
         const val MAX_API_RESPONSE_BYTES = 4 * 1024 * 1024
