@@ -1,11 +1,12 @@
 package ru.ilya174.mobilebot11
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -14,7 +15,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
 import ru.ilya174.mobilebot11.core.TaskPlanner
+import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.TaskRepository
+import ru.ilya174.mobilebot11.core.TaskStatus
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -27,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
     private val localModel = LocalLlamaGateway()
+    private val taskExecutor by lazy { TaskExecutor(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,15 +117,43 @@ class MainActivity : Activity() {
             val steps = result.getOrElse { planner.createPlan(description) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                repository.create(description, steps)
+                val created = repository.create(description, steps)
                 taskInput.text.clear()
                 addButton.isEnabled = true
-                statusText.text = if (usedModel) {
+                val plannerStatus = if (usedModel) {
                     "План создан локальной моделью llama.cpp"
                 } else {
                     "llama.cpp недоступен — использован встроенный шаблонный план"
                 }
-                renderTasks()
+
+                if (taskExecutor.canCreateHtml(description)) {
+                    val running = created.copy(status = TaskStatus.RUNNING)
+                    repository.update(running)
+                    statusText.text = "Создаю HTML-файл в папке Downloads/MobileBot11…"
+                    renderTasks()
+                    executor.execute {
+                        val artifact = runCatching { taskExecutor.createHtmlArtifact(description) }
+                        val finished = if (artifact.isSuccess) {
+                            running.copy(status = TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
+                        } else {
+                            running.copy(status = TaskStatus.FAILED,
+                                error = artifact.exceptionOrNull()?.message ?: "Не удалось создать HTML-файл")
+                        }
+                        repository.update(finished)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            statusText.text = if (artifact.isSuccess) {
+                                "HTML-файл сохранён. $plannerStatus"
+                            } else {
+                                "Не удалось сохранить файл: ${finished.error}"
+                            }
+                            renderTasks()
+                        }
+                    }
+                } else {
+                    statusText.text = "$plannerStatus. Автовыполнение этого типа задач пока не подключено."
+                    renderTasks()
+                }
             }
         }
     }
@@ -152,6 +184,26 @@ class MainActivity : Activity() {
                 text = "План:\n" + numberedSteps.joinToString("\n")
                 textSize = 13f; setTextColor(Color.rgb(75, 89, 105))
             })
+            task.error?.let { message ->
+                card.addView(TextView(this).apply {
+                    text = "Ошибка: $message"; textSize = 12f
+                    setTextColor(Color.rgb(180, 55, 55)); setPadding(0, dp(8), 0, 0)
+                })
+            }
+            task.artifactUri?.let { artifact ->
+                card.addView(Button(this).apply {
+                    text = "Открыть созданный HTML-файл"
+                    setOnClickListener {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(Uri.parse(artifact), "text/html")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        runCatching { startActivity(intent) }.onFailure {
+                            statusText.text = "Не найдено приложение для открытия HTML"
+                        }
+                    }
+                })
+            }
             taskList.addView(card, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) })
