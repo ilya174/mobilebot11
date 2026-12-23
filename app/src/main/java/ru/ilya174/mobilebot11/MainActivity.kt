@@ -28,6 +28,7 @@ import ru.ilya174.mobilebot11.core.TaskStatus
 import ru.ilya174.mobilebot11.core.TaskStateMachine
 import ru.ilya174.mobilebot11.core.AndroidProjectRequestParser
 import ru.ilya174.mobilebot11.core.AndroidProjectTaskRunner
+import ru.ilya174.mobilebot11.core.AndroidBuildRequestStore
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -48,6 +49,7 @@ class MainActivity : Activity() {
     private val projectGenerator = LocalProjectGenerator()
     private val projectArchiveWriter by lazy { ProjectArchiveWriter(this) }
     private val androidProjectTaskRunner by lazy { AndroidProjectTaskRunner(this) }
+    private val androidBuildRequestStore by lazy { AndroidBuildRequestStore(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -384,6 +386,46 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun checkAndroidBuild(task: AgentTask) {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
+            return
+        }
+        val branch = androidBuildRequestStore.get(task.id)
+        if (branch.isNullOrBlank()) {
+            statusText.text = "Для этой задачи ещё не отправлялся запрос облачной сборки."
+            return
+        }
+        statusText.text = "Проверяю статус облачной сборки…"
+        executor.execute {
+            val result = runCatching {
+                val sync = GitHubSync(this)
+                val build = sync.getAndroidBuildStatus(branch, token)
+                when {
+                    build.runId == null -> "Запрос отправлен. GitHub ещё создаёт запуск сборки." to null
+                    build.state != "completed" ->
+                        "Сборка выполняется: ${build.state}. Проверь ещё раз немного позже." to null
+                    build.conclusion != "success" ->
+                        "Облачная сборка завершилась: ${build.conclusion ?: "без результата"}. APK не создан." to null
+                    build.artifactId == null ->
+                        "Сборка прошла, но APK-артефакт не найден или уже истёк." to null
+                    else -> {
+                        val uri = sync.downloadAndroidBuildApk(build.artifactId, build.runId, token)
+                        "APK скачан и сохранён в Downloads/MobileBot11." to uri
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = result.fold(
+                    onSuccess = { it.first },
+                    onFailure = { "Не удалось проверить или скачать APK: ${it.message}" }
+                )
+            }
+        }
+    }
+
     private fun uploadArtifactToGitHub(taskId: String, artifactUri: String) {
         val token = runCatching { githubTokenStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
@@ -591,6 +633,12 @@ class MainActivity : Activity() {
                 if (task.status == TaskStatus.COMPLETED &&
                     AndroidProjectRequestParser.isAndroidProjectRequest(task.description)
                 ) {
+                    if (androidBuildRequestStore.get(task.id) != null) {
+                        card.addView(Button(this).apply {
+                            text = "Проверить сборку / скачать APK"
+                            setOnClickListener { checkAndroidBuild(task) }
+                        })
+                    }
                     card.addView(Button(this).apply {
                         text = "Собрать APK в облаке"
                         setOnClickListener {
