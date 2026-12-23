@@ -1,0 +1,7 @@
+{
+  "project_name": "MobileBot11 Calculator",
+  "package_name": "ru.ilya174.calculator",
+  "app_label": "Калькулятор",
+  "description": "Калькулятор с четырьмя арифметическими операциями",
+  "template_id": "calculator"
+}
