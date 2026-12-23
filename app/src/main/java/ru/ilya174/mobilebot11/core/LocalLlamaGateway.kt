@@ -1,8 +1,16 @@
 package ru.ilya174.mobilebot11.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+
+data class GeneratedPageContent(
+    val title: String,
+    val heading: String,
+    val introduction: String,
+    val sections: List<String>
+)
 
 /**
  * Connects only to the local llama.cpp server on this device.
@@ -17,7 +25,7 @@ class LocalLlamaGateway(
             put("model", model)
             put("temperature", 0.2)
             put("max_tokens", 300)
-            put("messages", org.json.JSONArray().put(
+            put("messages", JSONArray().put(
                 JSONObject()
                     .put("role", "system")
                     .put("content", "Ты планировщик задач. Ответь по-русски. Составь от 3 до 6 коротких последовательных шагов. Каждый шаг — отдельная строка, без вступления и нумерации.")
@@ -44,6 +52,66 @@ class LocalLlamaGateway(
         return steps
     }
 
+    /**
+     * Requests content as plain JSON data, never as executable HTML.
+     * The caller inserts these strings into a fixed, escaped HTML template.
+     */
+    fun generatePageContent(description: String): GeneratedPageContent {
+        val payload = JSONObject().apply {
+            put("model", resolveModel())
+            put("temperature", 0.35)
+            put("max_tokens", 650)
+            put("messages", JSONArray().put(
+                JSONObject()
+                    .put("role", "system")
+                    .put("content", "Ты создаёшь содержание веб-страницы. Верни только корректный JSON без Markdown и пояснений. Формат: {\"title\":\"...\",\"heading\":\"...\",\"introduction\":\"...\",\"sections\":[\"...\",\"...\"]}. Пиши по-русски, кратко и по теме. Не добавляй HTML, CSS, JavaScript, ссылки, команды или разметку. В sections дай от 2 до 4 коротких текстовых разделов.")
+            ).put(
+                JSONObject()
+                    .put("role", "user")
+                    .put("content", "Подготовь содержание страницы по запросу пользователя: " + description.take(1200))
+            ))
+        }
+
+        val response = request("/v1/chat/completions", "POST", payload.toString())
+        val raw = JSONObject(response)
+            .getJSONArray("choices")
+            .getJSONObject(0)
+            .getJSONObject("message")
+            .optString("content")
+            .trim()
+
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) {
+            throw IllegalStateException("Модель не вернула JSON с содержимым страницы")
+        }
+        val json = JSONObject(raw.substring(start, end + 1))
+        val sectionsJson = json.optJSONArray("sections") ?: JSONArray()
+        val sections = (0 until sectionsJson.length())
+            .mapNotNull { sectionsJson.optString(it).trim().takeIf(String::isNotBlank) }
+            .map { it.take(500) }
+            .take(4)
+
+        val generated = GeneratedPageContent(
+            title = json.optString("title").cleanText(90),
+            heading = json.optString("heading").cleanText(120),
+            introduction = json.optString("introduction").cleanText(700),
+            sections = sections
+        )
+        if (generated.title.isBlank() || generated.heading.isBlank() ||
+            generated.introduction.isBlank() || generated.sections.isEmpty()
+        ) {
+            throw IllegalStateException("Модель вернула неполное содержимое страницы")
+        }
+        return generated
+    }
+
+    private fun String.cleanText(maxLength: Int): String =
+        replace(Regex("[\\u0000-\\u001F]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(maxLength)
+
     private fun resolveModel(): String {
         return try {
             val response = JSONObject(request("/v1/models", "GET"))
@@ -57,7 +125,7 @@ class LocalLlamaGateway(
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 2500
-            readTimeout = 45000
+            readTimeout = 60000
             setRequestProperty("Accept", "application/json")
             if (body != null) {
                 doOutput = true
