@@ -146,9 +146,9 @@ class GitHubRepositoryExplorer {
 
 object GitHubRepositoryExplorerRules {
     fun normalizeQuery(query: String): String {
+        require(query.none { it.isISOControl() }) { "Запрос содержит недопустимые символы" }
         val normalized = query.trim().replace(Regex("\\s+"), " ")
         require(normalized.length in 2..120) { "Запрос должен содержать от 2 до 120 символов" }
-        require(normalized.none { it.isISOControl() }) { "Запрос содержит недопустимые символы" }
         return normalized
     }
 
