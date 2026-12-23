@@ -1,63 +1,127 @@
 package ru.ilya174.mobilebot11.core
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/**
- * Uploads a locally generated artifact to the configured GitHub repository.
- * The token is used only for this HTTPS request and is never logged.
- */
+data class GitHubArtifact(
+    val name: String,
+    val path: String,
+    val size: Long,
+    val htmlUrl: String
+)
+
+/** HTTPS GitHub Contents API access for the configured project repository. */
 class GitHubSync(private val context: Context) {
+    fun listArtifacts(token: String): List<GitHubArtifact> {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
+        val connection = openConnection("$API/repos/$REPOSITORY/contents/artifacts?ref=$BRANCH", token, "GET")
+        try {
+            val code = connection.responseCode
+            if (code == 404) return emptyList()
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            val array = JSONArray(response)
+            return buildList {
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    if (item.optString("type") != "file") continue
+                    val path = item.optString("path")
+                    val name = item.optString("name")
+                    if (path.isBlank() || name.isBlank()) continue
+                    add(GitHubArtifact(
+                        name = name,
+                        path = path,
+                        size = item.optLong("size", 0L),
+                        htmlUrl = item.optString("html_url")
+                    ))
+                }
+            }.sortedByDescending { it.name }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** Downloads a repository file and saves it to Downloads/MobileBot11. */
+    fun downloadArtifact(path: String, token: String): Uri {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
+        require(path.startsWith("artifacts/") && !path.contains("..")) { "Недопустимый путь файла" }
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Требуется Android 10 или новее" }
+
+        val encodedPath = Uri.encode(path, "/")
+        val connection = openConnection("$API/repos/$REPOSITORY/contents/$encodedPath?ref=$BRANCH", token, "GET")
+        val bytes: ByteArray
+        try {
+            val code = connection.responseCode
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            val json = JSONObject(response)
+            require(json.optString("type") == "file") { "По этому пути находится не файл" }
+            val encoded = json.optString("content").replace("\n", "").trim()
+            require(encoded.isNotBlank()) {
+                "GitHub не вернул содержимое. Возможно, файл больше 1 МБ."
+            }
+            bytes = Base64.decode(encoded, Base64.DEFAULT)
+            require(bytes.size <= MAX_DOWNLOAD_BYTES) { "Файл превышает лимит загрузки 1 МБ" }
+        } finally {
+            connection.disconnect()
+        }
+
+        val rawName = path.substringAfterLast("/")
+        val safeName = rawName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100).ifBlank { "github_file.txt" }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType(safeName))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MobileBot11")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Не удалось создать файл в Downloads/MobileBot11")
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: throw IllegalStateException("Не удалось записать скачанный файл")
+            context.contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null)
+            return uri
+        } catch (error: Exception) {
+            context.contentResolver.delete(uri, null, null)
+            throw error
+        }
+    }
+
     fun uploadArtifact(uri: Uri, taskId: String, token: String): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalStateException("Не удалось прочитать HTML-файл")
-        require(bytes.size <= MAX_FILE_BYTES) { "Файл слишком большой для текущей загрузки" }
+        require(bytes.size <= MAX_UPLOAD_BYTES) { "Файл слишком большой для текущей загрузки" }
 
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val path = "artifacts/$safeId.html"
         val existingSha = findExistingSha(path, token)
         val payload = JSONObject().apply {
-            put("message", if (existingSha == null) {
-                "Add MobileBot11 generated HTML artifact"
-            } else {
-                "Update MobileBot11 generated HTML artifact"
-            })
+            put("message", if (existingSha == null) "Add MobileBot11 generated HTML artifact" else "Update MobileBot11 generated HTML artifact")
             put("branch", BRANCH)
             put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
             if (existingSha != null) put("sha", existingSha)
         }
-
-        val connection = (URL("$API/repos/$REPOSITORY/contents/$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            connectTimeout = 10000
-            readTimeout = 30000
+        val connection = openConnection("$API/repos/$REPOSITORY/contents/$path", token, "PUT").apply {
             doOutput = true
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
-
         try {
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val message = runCatching { JSONObject(response).optString("message") }.getOrNull()
-                throw IllegalStateException(
-                    when (code) {
-                        401, 403 -> "GitHub отклонил токен или ему не хватает прав (HTTP $code)"
-                        404 -> "Репозиторий не найден или токен не имеет к нему доступа (HTTP 404)"
-                        else -> "GitHub вернул HTTP $code: ${message.orEmpty()}".trim()
-                    }
-                )
-            }
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
             val content = JSONObject(response).optJSONObject("content")
             return content?.optString("html_url")?.takeIf { it.isNotBlank() }
                 ?: "https://github.com/$REPOSITORY/blob/$BRANCH/$path"
@@ -67,33 +131,56 @@ class GitHubSync(private val context: Context) {
     }
 
     private fun findExistingSha(path: String, token: String): String? {
-        val connection = (URL("$API/repos/$REPOSITORY/contents/$path?ref=$BRANCH")
-            .openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10000
-            readTimeout = 20000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-        }
+        val connection = openConnection("$API/repos/$REPOSITORY/contents/$path?ref=$BRANCH", token, "GET")
         try {
             val code = connection.responseCode
             if (code == 404) return null
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                throw IllegalStateException("Не удалось проверить файл в GitHub (HTTP $code)")
-            }
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
             return JSONObject(response).optString("sha").takeIf { it.isNotBlank() }
         } finally {
             connection.disconnect()
         }
     }
 
+    private fun openConnection(url: String, token: String, method: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10000
+            readTimeout = 30000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Authorization", "Bearer $token")
+        }
+
+    private fun readResponse(connection: HttpURLConnection, code: Int): String {
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        return stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+    }
+
+    private fun githubError(code: Int, response: String): IllegalStateException {
+        val message = runCatching { JSONObject(response).optString("message") }.getOrNull().orEmpty()
+        return IllegalStateException(when (code) {
+            401, 403 -> "GitHub отклонил токен или ему не хватает прав (HTTP $code)"
+            404 -> "Файл или репозиторий не найден, либо токен не имеет доступа (HTTP 404)"
+            else -> "GitHub вернул HTTP $code: $message".trim()
+        })
+    }
+
+    private fun mimeType(name: String): String = when (name.substringAfterLast(".", "").lowercase()) {
+        "html", "htm" -> "text/html"
+        "txt", "md", "kt", "java", "json", "xml", "css", "js" -> "text/plain"
+        "pdf" -> "application/pdf"
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        else -> "application/octet-stream"
+    }
+
     private companion object {
         const val REPOSITORY = "ilya174/mobilebot11"
         const val BRANCH = "main"
         const val API = "https://api.github.com"
-        const val MAX_FILE_BYTES = 5 * 1024 * 1024
+        const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+        const val MAX_DOWNLOAD_BYTES = 1024 * 1024
     }
 }
