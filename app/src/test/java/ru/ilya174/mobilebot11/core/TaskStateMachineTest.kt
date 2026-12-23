@@ -51,4 +51,30 @@ class TaskStateMachineTest {
             )
         }
     }
+
+    @Test
+    fun failedTaskCanBeRetriedThroughPlannedAndRunning() {
+        val failed = TaskStateMachine.transition(
+            task(TaskStatus.RUNNING),
+            TaskStatus.FAILED,
+            error = "Process interrupted"
+        )
+        val planned = TaskStateMachine.transition(failed, TaskStatus.PLANNED)
+        val running = TaskStateMachine.transition(planned, TaskStatus.RUNNING)
+
+        assertEquals(TaskStatus.PLANNED, planned.status)
+        assertEquals(null, planned.error)
+        assertEquals(TaskStatus.RUNNING, running.status)
+        assertEquals(null, running.error)
+    }
+
+    @Test
+    fun failedTaskCannotSkipRetryPlanning() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TaskStateMachine.transition(
+                task(TaskStatus.FAILED),
+                TaskStatus.RUNNING
+            )
+        }
+    }
 }

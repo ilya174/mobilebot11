@@ -22,6 +22,31 @@ class TaskRepository(context: Context) {
         }
     }
 
+    /**
+     * Converts tasks left in RUNNING after process death into retryable failures.
+     * The generated artifact is not assumed to exist unless it was persisted.
+     *
+     * @return number of interrupted tasks recovered.
+     */
+    fun recoverInterruptedTasks(): Int {
+        val tasks = getAll()
+        var recovered = 0
+        val updated = tasks.map { task ->
+            if (task.status == TaskStatus.RUNNING) {
+                recovered += 1
+                TaskStateMachine.transition(
+                    task,
+                    TaskStatus.FAILED,
+                    error = "Работа была прервана закрытием приложения или перезапуском устройства. Можно повторить задачу."
+                )
+            } else {
+                task
+            }
+        }
+        if (recovered > 0) save(updated)
+        return recovered
+    }
+
     fun create(description: String, steps: List<String>): AgentTask {
         val task = AgentTask(UUID.randomUUID().toString(), description.trim(), TaskStatus.PLANNED,
             System.currentTimeMillis(), steps)
