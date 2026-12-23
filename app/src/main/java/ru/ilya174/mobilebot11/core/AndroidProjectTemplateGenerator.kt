@@ -165,14 +165,7 @@ object AndroidProjectTemplateGenerator {
                 </resources>
                 """.trimIndent() + "\n"
             ),
-            AndroidProjectFile(
-                sourcePath,
-                """
-                package ${spec.packageName}
-
-                ${activitySource(spec)}
-                """.trimIndent() + "\n"
-            ),
+            AndroidProjectFile(sourcePath, activitySource(spec)),
             AndroidProjectFile(
                 "README.md",
                 """
