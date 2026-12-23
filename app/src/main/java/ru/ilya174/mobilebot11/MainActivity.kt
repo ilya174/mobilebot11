@@ -1,6 +1,7 @@
 package ru.ilya174.mobilebot11
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -440,8 +441,17 @@ class MainActivity : Activity() {
                     }
                 })
                 card.addView(Button(this).apply {
-                    text = "Отправить файл в GitHub"
-                    setOnClickListener { uploadArtifactToGitHub(task.id, artifact) }
+                    text = "Подготовить Pull Request"
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Отправить результат на проверку?")
+                            .setMessage("HTML-файл будет загружен в отдельную ветку GitHub и оформлен как Pull Request. Основная ветка main не изменится. Слияние автоматически выполняться не будет.")
+                            .setPositiveButton("Создать Pull Request") { _, _ ->
+                                uploadArtifactToGitHub(task.id, artifact)
+                            }
+                            .setNegativeButton("Отмена", null)
+                            .show()
+                    }
                 })
             }
             taskList.addView(card, LinearLayout.LayoutParams(
