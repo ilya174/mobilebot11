@@ -41,6 +41,9 @@ object ProjectValidator {
         require(normalized.map { it.path.lowercase() }.distinct().size == normalized.size) {
             "В проекте обнаружены повторяющиеся пути файлов"
         }
+        require(normalized.none { it.path.equals("PROJECT-INFO.txt", ignoreCase = true) }) {
+            "Имя PROJECT-INFO.txt зарезервировано для служебного файла архива"
+        }
         require(normalized.sumOf { it.content.toByteArray(Charsets.UTF_8).size } <= MAX_TOTAL_BYTES) {
             "Общий размер проекта превышает 256 КБ"
         }
