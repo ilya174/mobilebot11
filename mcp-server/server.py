@@ -107,8 +107,10 @@ def validate_claude_branch(branch: str) -> str:
 
 
 def require_write_access() -> tuple[str, str]:
-    token = os.getenv("GITHUB_TOKEN", "").strip()
-    api_key = os.getenv("MCP_API_KEY", "").strip()
+    token = (os.getenv("GITHUB_TOKEN", "").strip()
+             or os.getenv("CLAUDE_GITHUB_GITHUB_TOKEN", "").strip())
+    api_key = (os.getenv("MCP_API_KEY", "").strip()
+               or os.getenv("CLAUDE_GITHUB_MCP_API_KEY", "").strip())
     if not token or not api_key:
         raise PermissionError(
             "Repository write access is not configured. The server is read-only."
@@ -356,8 +358,11 @@ class APIKeyMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and os.getenv("GITHUB_TOKEN", "").strip():
-            expected = os.getenv("MCP_API_KEY", "").strip()
+        token = (os.getenv("GITHUB_TOKEN", "").strip()
+                 or os.getenv("CLAUDE_GITHUB_GITHUB_TOKEN", "").strip())
+        if scope["type"] == "http" and token:
+            expected = (os.getenv("MCP_API_KEY", "").strip()
+                        or os.getenv("CLAUDE_GITHUB_MCP_API_KEY", "").strip())
             headers = dict(scope.get("headers", []))
             supplied = headers.get(b"x-api-key", b"").decode("utf-8", "ignore")
             if not expected:
