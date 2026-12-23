@@ -7,7 +7,7 @@ package ru.ilya174.mobilebot11.core
  */
 object AndroidProjectRequestParser {
     private val androidTerms = listOf("android", "андроид")
-    private val projectTerms = listOf("проект", "прилож", "каркас", "шаблон", "apk")
+    private val projectTerms = listOf("проект", "прилож", "каркас", "шаблон", "apk", "project", "app", "scaffold", "template")
 
     fun isAndroidProjectRequest(description: String): Boolean {
         val normalized = description.lowercase()
