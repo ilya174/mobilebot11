@@ -1,0 +1,7 @@
+{
+  "project_name": "MobileBot11 Notes",
+  "package_name": "ru.ilya174.notes",
+  "app_label": "Заметки",
+  "description": "Простые заметки с локальным сохранением",
+  "template_id": "notes"
+}
