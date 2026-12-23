@@ -27,11 +27,27 @@ object AndroidProjectRequestParser {
             .take(160)
             .ifBlank { "Стартовый Android-проект MobileBot11" }
 
+        val normalized = safeDescription.lowercase().replace('ё', 'е')
+        val templateId = when {
+            "счетчик" in normalized || "counter" in normalized -> "counter"
+            "замет" in normalized || "notes" in normalized -> "notes"
+            "список задач" in normalized || "список дел" in normalized ||
+                "todo" in normalized || "задачник" in normalized -> "todo"
+            else -> "starter"
+        }
+        val appLabel = when (templateId) {
+            "counter" -> "Счётчик"
+            "notes" -> "Заметки"
+            "todo" -> "Список задач"
+            else -> "Моё приложение"
+        }
+
         return AndroidProjectSpec(
             projectName = "MobileBot11 Starter",
             packageName = "ru.ilya174.generated.starter",
-            appLabel = "Моё приложение",
-            description = safeDescription
+            appLabel = appLabel,
+            description = safeDescription,
+            templateId = templateId
         ).let(AndroidProjectSpecValidator::validate)
     }
 }
