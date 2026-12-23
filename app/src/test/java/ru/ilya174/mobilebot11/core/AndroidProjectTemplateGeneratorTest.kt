@@ -94,7 +94,8 @@ class AndroidProjectTemplateGeneratorTest {
         val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "todo"))
         val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
         assertTrue(activity.contains("Добавить задачу"))
-        assertTrue(activity.contains("items.addView"))\n        assertTrue(activity.contains("putStringSet"))
+        assertTrue(activity.contains("items.addView"))
+        assertTrue(activity.contains("putStringSet"))
     }
 
     @Test
