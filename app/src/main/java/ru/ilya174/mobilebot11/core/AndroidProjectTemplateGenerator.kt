@@ -31,7 +31,7 @@ object AndroidProjectSpecValidator {
         "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,7}$"
     )
     private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")
-    private val supportedTemplates = setOf("starter", "counter", "notes", "todo")
+    private val supportedTemplates = setOf("starter", "counter", "notes", "todo", "calculator")
 
     fun validate(spec: AndroidProjectSpec): AndroidProjectSpec {
         require(spec.projectName == spec.projectName.trim() &&
@@ -287,7 +287,6 @@ object AndroidProjectTemplateGenerator {
 
             import android.app.Activity
             import android.os.Bundle
-            import android.view.Gravity
             import android.view.ViewGroup
             import android.widget.Button
             import android.widget.EditText
@@ -298,6 +297,9 @@ object AndroidProjectTemplateGenerator {
             class MainActivity : Activity() {
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
+                    val preferences = getSharedPreferences("tasks", MODE_PRIVATE)
+                    val tasks = preferences.getStringSet("items", emptySet())?.toMutableSet()
+                        ?: mutableSetOf<String>()
                     val root = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(20, 20, 20, 20)
@@ -305,15 +307,28 @@ object AndroidProjectTemplateGenerator {
                     val input = EditText(this).apply { hint = "Новая задача" }
                     val add = Button(this).apply { text = "Добавить задачу" }
                     val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    fun renderItems() {
+                        items.removeAllViews()
+                        tasks.toList().forEach { task ->
+                            items.addView(TextView(this@MainActivity).apply {
+                                text = "• " + task
+                                textSize = 18f
+                                setPadding(8, 12, 8, 12)
+                                setOnClickListener {
+                                    tasks.remove(task)
+                                    preferences.edit().putStringSet("items", tasks.toSet()).apply()
+                                    renderItems()
+                                }
+                            }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        }
+                    }
                     add.setOnClickListener {
                         val value = input.text.toString().trim()
                         if (value.isNotEmpty()) {
-                            items.addView(TextView(this@MainActivity).apply {
-                                text = "• " + value
-                                textSize = 18f
-                                setPadding(8, 12, 8, 12)
-                            }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                            tasks.add(value)
+                            preferences.edit().putStringSet("items", tasks.toSet()).apply()
                             input.text.clear()
+                            renderItems()
                         }
                     }
                     val scroll = ScrollView(this).apply { addView(items) }
@@ -322,6 +337,71 @@ object AndroidProjectTemplateGenerator {
                     root.addView(scroll, LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
                     ))
+                    renderItems()
+                    setContentView(root)
+                }
+            }
+        """.trimIndent() + "\n"
+        "calculator" -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.text.InputType
+            import android.view.Gravity
+            import android.widget.Button
+            import android.widget.EditText
+            import android.widget.LinearLayout
+            import android.widget.TextView
+
+            class MainActivity : Activity() {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    val root = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(24, 24, 24, 24)
+                    }
+                    val first = EditText(this).apply {
+                        hint = "Первое число"
+                        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                    }
+                    val second = EditText(this).apply {
+                        hint = "Второе число"
+                        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                    }
+                    val result = TextView(this).apply {
+                        text = "Результат появится здесь"
+                        textSize = 20f
+                        gravity = Gravity.CENTER
+                    }
+                    val operations = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    listOf("+", "−", "×", "÷").forEach { symbol ->
+                        operations.addView(Button(this).apply {
+                            text = symbol
+                            setOnClickListener {
+                                val a = first.text.toString().toDoubleOrNull()
+                                val b = second.text.toString().toDoubleOrNull()
+                                result.text = if (a == null || b == null) {
+                                    "Введите два числа"
+                                } else if (symbol == "÷" && b == 0.0) {
+                                    "На ноль делить нельзя"
+                                } else {
+                                    val answer = when (symbol) {
+                                        "+" -> a + b
+                                        "−" -> a - b
+                                        "×" -> a * b
+                                        else -> a / b
+                                    }
+                                    answer.toString()
+                                }
+                            }
+                        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    }
+                    root.addView(first)
+                    root.addView(second)
+                    root.addView(operations)
+                    root.addView(result)
                     setContentView(root)
                 }
             }
