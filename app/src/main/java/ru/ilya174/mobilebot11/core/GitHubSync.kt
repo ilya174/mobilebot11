@@ -285,6 +285,7 @@ class GitHubSync(private val context: Context) {
 
     private fun mimeType(name: String): String = when (name.substringAfterLast(".", "").lowercase()) {
         "html", "htm" -> "text/html"
+        "zip" -> "application/zip"
         "txt", "md", "kt", "java", "json", "xml", "css", "js" -> "text/plain"
         "pdf" -> "application/pdf"
         "png" -> "image/png"
