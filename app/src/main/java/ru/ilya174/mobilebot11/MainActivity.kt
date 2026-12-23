@@ -78,7 +78,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
         })
         taskInput = EditText(this).apply {
-            hint = "Например: создай HTML-страницу"; textSize = 16f
+            hint = "Например: создай сайт-визитку с формой обратной связи"; textSize = 16f
             minLines = 2; maxLines = 4; gravity = Gravity.TOP
             setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(Color.WHITE)
         }
@@ -86,7 +86,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
         addButton = Button(this).apply {
-            text = "Создать задачу и план"; setTextColor(Color.WHITE)
+            text = "Запустить задачу"; setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(22, 184, 166)); setOnClickListener { addTask() }
         }
         root.addView(addButton, LinearLayout.LayoutParams(
@@ -256,7 +256,10 @@ class MainActivity : Activity() {
         statusText.text = "Отправляю ZIP-архив проекта в GitHub…"
         executor.execute {
             val result = runCatching {
-                GitHubSync(this).uploadArtifact(Uri.parse(artifactUri), taskId, token, extension = "zip")
+                GitHubSync(this).uploadArtifact(
+                    Uri.parse(artifactUri), taskId, token,
+                    extension = if (contentResolver.getType(Uri.parse(artifactUri)) == "application/zip") "zip" else "html"
+                )
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -431,10 +434,10 @@ class MainActivity : Activity() {
             }
             task.artifactUri?.let { artifact ->
                 card.addView(Button(this).apply {
-                    text = "Открыть ZIP-архив проекта"
+                    text = "Открыть файл результата"
                     setOnClickListener {
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(Uri.parse(artifact), "application/zip")
+                            setDataAndType(Uri.parse(artifact), contentResolver.getType(Uri.parse(artifact)) ?: "application/octet-stream")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         runCatching { startActivity(intent) }.onFailure {
@@ -447,7 +450,7 @@ class MainActivity : Activity() {
                     setOnClickListener {
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle("Отправить результат на проверку?")
-                            .setMessage("ZIP-архив со всеми файлами проекта будет загружен в отдельную ветку GitHub и оформлен как Pull Request. Основная ветка main не изменится. Слияние автоматически выполняться не будет.")
+                            .setMessage("Файл результата будет загружен в отдельную ветку GitHub и оформлен как Pull Request. Основная ветка main не изменится. Слияние автоматически выполняться не будет.")
                             .setPositiveButton("Создать Pull Request") { _, _ ->
                                 uploadArtifactToGitHub(task.id, artifact)
                             }
