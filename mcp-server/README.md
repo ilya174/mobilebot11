@@ -1,22 +1,79 @@
 # MobileBot11 MCP server
 
-A small, read-only MCP endpoint for the public MobileBot11 documentation.
+Remote MCP server for Claude and other compatible AI clients. It starts in public read-only mode. Repository write tools become available only after two separate credentials are configured.
 
 ## Endpoint
 
-The server uses MCP Streamable HTTP on port `8000`, path `/mcp`.
+MCP Streamable HTTP: `https://mcp-vp9ze5qd.fr-par-1.garin.app/mcp`
 
 ## Tools
 
-- `get_project_overview` — project purpose, current constraints, and team roles.
-- `list_project_documents(folder)` — list indexed Markdown documents in `docs/` or `ai-workspace/`.
-- `read_project_document(path)` — read an approved Markdown document.
+### Read and inspect
+- `get_project_overview` — project purpose and collaboration rules.
+- `list_project_documents(folder)` — indexed Markdown documents in `docs/` or `ai-workspace/`.
+- `read_project_document(path)` — read approved project documentation.
+- `list_repository_directory(path, ref)` — list repository entries.
+- `read_repository_file(path, ref)` — read UTF-8 project files.
 
-## Security boundary
+### Work on GitHub
+- `create_work_branch(task_slug)` — create an isolated `claude/<task>` branch from `main`.
+- `commit_file_changes(branch, message, changes)` — atomically commit up to 20 UTF-8 text files to a Claude branch.
+- `open_pull_request(branch, title, body, draft)` — open a PR into `main`.
 
-This first version has no write tools, no secret access, no arbitrary URL fetch, and no repository mutation. Authentication is intentionally not required because the server exposes only already-public Markdown documentation. Document paths are restricted to `README.md`, `docs/*.md`, and `ai-workspace/*.md`; responses are capped at 256 KiB and outbound requests time out after 12 seconds.
+Claude cannot write directly to `main`, merge pull requests, delete files, deploy, or modify `.github/`, `mcp-server/`, or `.gagarin.json`. The write API rejects paths outside the allowed project area and caps each file at 256 KiB, each commit at 1 MiB, and each commit at 20 files.
 
-The server does not access private repository content. Do not add write capabilities or private repository access without designing authentication, authorization, audit logging, and explicit human approval first.
+## Authentication and secrets
+
+The service has two independent credentials:
+
+1. `GITHUB_TOKEN`: a GitHub fine-grained personal access token for only `ilya174/mobilebot11`, with **Contents: Read and write** and **Pull requests: Read and write**. Metadata read is implicit. Do not grant administration, Actions, secrets, or workflow permissions.
+2. `MCP_API_KEY`: a separate long random key used only to authenticate Claude to this MCP server.
+
+Store both in a Gagarin **external** resource, not in GitHub, source files, ordinary service environment variables, or chat messages. Attach that resource to the `mcp` service as a dependency. Never paste either credential into ChatGPT.
+
+When `GITHUB_TOKEN` is present, every HTTP request to the MCP endpoint must include `X-API-Key: <MCP_API_KEY>`. If either credential is missing, write tools remain disabled. If GitHub credentials are configured but the API key is missing, the service fails closed.
+
+### Create the external resource
+
+On the machine where the Gagarin CLI is authenticated, create a local env file with these two entries (use your own values; do not commit the file):
+
+```dotenv
+GITHUB_TOKEN=github_fine_grained_token
+MCP_API_KEY=long_random_secret
+```
+
+Then run:
+
+```bash
+gg resource add vp9ze5qd/claude-github-auth external --env-file .env
+```
+
+Attach it to the service:
+
+```bash
+gg deps add vp9ze5qd/mcp claude-github-auth
+```
+
+The exact CLI syntax should be checked with `gg resource add --help` and `gg deps --help` for the installed CLI version. Do not display the env file or its values. Remove the local env file securely after Gagarin confirms the resource was created.
+
+## Claude connector setup
+
+Add a custom remote MCP connector using the endpoint above. Choose API-key authentication and configure the request header:
+
+- Header name: `X-API-Key`
+- Value: the same `MCP_API_KEY` stored in Gagarin
+
+If the Claude account does not show request-header authentication, do not enable unauthenticated write access. Keep the server read-only until a supported authenticated connection method is available.
+
+## Workflow
+
+1. Read `ai-workspace/CLAUDE_ONBOARDING.md` and relevant project instructions.
+2. Inspect the current code and tests.
+3. Create a task-specific `claude/*` branch.
+4. Commit focused changes to that branch.
+5. Run available CI checks and report the exact results.
+6. Open a pull request to `main` with a summary, tests, and known risks.
+7. The repository owner reviews and merges. This MCP server has no merge or deploy tool.
 
 ## Run locally
 
@@ -25,36 +82,7 @@ python -m pip install -r requirements.txt
 PORT=8000 python server.py
 ```
 
-Connect an MCP client to `http://localhost:8000/mcp` for local testing.
-
-## Deploy to the Gagarin project
-
-The Gagarin project has already been created:
-
-- Project ID: `vp9ze5qd`
-- Project name: `mobilebot11`
-- Cluster: `fr-par-1`
-- Service name: `mcp`
-- Container port: `8000`
-
-Gagarin accepts images from its own registry. Build, push, and deploy with `gg ship` from the `mcp-server/` directory on a machine with Docker running and an approved Gagarin CLI credential.
-
-```bash
-go install github.com/gagarin-cloud/gg@latest
-export PATH="$(go env GOPATH)/bin:$PATH"
-gg whoami
-docker info
-cd mcp-server
-gg ship vp9ze5qd/mcp:8000
-```
-
-If `gg whoami` reports no credential, run `gg login`, open the authorization link it prints, approve it, then run `gg login` again. Never paste credentials into chat or commit them.
-
-After `gg ship` succeeds, verify the service with `gg status vp9ze5qd`. The service still needs its generated public address assigned; do not guess the hostname. The project owner/authorized operator should then add the Gagarin-generated address. The MCP path is `/mcp`.
-
-## Validation
-
-Install development dependencies and run:
+Run tests:
 
 ```bash
 python -m pip install -r requirements-dev.txt
