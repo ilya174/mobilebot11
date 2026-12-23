@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private val projectArchiveWriter by lazy { ProjectArchiveWriter(this) }
     private val androidProjectTaskRunner by lazy { AndroidProjectTaskRunner(this) }
     private val androidBuildRequestStore by lazy { AndroidBuildRequestStore(this) }
+    private val docxArtifactWriter by lazy { DocxArtifactWriter(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -223,6 +224,8 @@ class MainActivity : Activity() {
                         executeAndroidProject(created, description, plannerStatus)
                     taskExecutor.canCreateHtml(description) ->
                         executeHtmlProject(created, description, plannerStatus)
+                    taskExecutor.canCreateDocx(description) ->
+                        executeDocxArtifact(created, description, plannerStatus)
                     else -> {
                         statusText.text = "$plannerStatus. Автовыполнение этого типа задач пока не подключено."
                         renderTasks()
@@ -307,9 +310,35 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun executeDocxArtifact(task: AgentTask, description: String, plannerStatus: String) {
+        val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
+        repository.update(running)
+        statusText.text = "Создаю документ Word (.docx)…"
+        renderTasks()
+        executor.execute {
+            val artifact = runCatching { docxArtifactWriter.create(description) }
+            val finished = if (artifact.isSuccess) {
+                TaskStateMachine.transition(running, TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
+            } else {
+                TaskStateMachine.transition(running, TaskStatus.FAILED,
+                    error = artifact.exceptionOrNull()?.message ?: "Не удалось создать DOCX")
+            }
+            repository.update(finished)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = artifact.fold(
+                    onSuccess = { "Документ Word сохранён в Downloads/MobileBot11. $plannerStatus" },
+                    onFailure = { "Не удалось создать DOCX: ${finished.error}" }
+                )
+                renderTasks()
+            }
+        }
+    }
+
     private fun retryTask(task: AgentTask) {
         val isAndroidProject = AndroidProjectRequestParser.isAndroidProjectRequest(task.description)
-        if (!isAndroidProject && !taskExecutor.canCreateHtml(task.description)) {
+        val isDocx = taskExecutor.canCreateDocx(task.description)
+        if (!isAndroidProject && !isDocx && !taskExecutor.canCreateHtml(task.description)) {
             statusText.text = "Для этого типа задач повторное выполнение пока недоступно."
             return
         }
@@ -321,20 +350,22 @@ class MainActivity : Activity() {
             return
         }
         repository.update(running)
-        statusText.text = if (isAndroidProject) {
-            "Повторно создаю Android-шаблон…"
-        } else {
-            "Повторно выполняю веб-проект локальной моделью…"
+        statusText.text = when {
+            isAndroidProject -> "Повторно создаю Android-шаблон…"
+            isDocx -> "Повторно создаю документ Word…"
+            else -> "Повторно выполняю веб-проект локальной моделью…"
         }
         renderTasks()
 
         executor.execute {
             val artifact = runCatching {
-                if (isAndroidProject) {
-                    androidProjectTaskRunner.generate(task.description).artifactUri
-                } else {
-                    val project = projectGenerator.generate(task.description)
-                    projectArchiveWriter.createArchive(project)
+                when {
+                    isAndroidProject -> androidProjectTaskRunner.generate(task.description).artifactUri
+                    isDocx -> docxArtifactWriter.create(task.description)
+                    else -> {
+                        val project = projectGenerator.generate(task.description)
+                        projectArchiveWriter.createArchive(project)
+                    }
                 }
             }
             val finished = if (artifact.isSuccess) {
@@ -613,7 +644,7 @@ class MainActivity : Activity() {
                     setTextColor(Color.rgb(180, 55, 55)); setPadding(0, dp(8), 0, 0)
                 })
             }
-            if (task.status == TaskStatus.FAILED && (AndroidProjectRequestParser.isAndroidProjectRequest(task.description) || taskExecutor.canCreateHtml(task.description))) {
+            if (task.status == TaskStatus.FAILED && (AndroidProjectRequestParser.isAndroidProjectRequest(task.description) || taskExecutor.canCreateHtml(task.description) || taskExecutor.canCreateDocx(task.description))) {
                 card.addView(Button(this).apply {
                     text = "Повторить генерацию"
                     setOnClickListener { retryTask(task) }
