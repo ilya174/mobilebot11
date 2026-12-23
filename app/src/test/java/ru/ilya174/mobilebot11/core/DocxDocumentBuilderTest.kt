@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
 
 class DocxDocumentBuilderTest {
     @Test fun createsValidOpenXmlPackageWithEscapedText() {
@@ -21,9 +22,14 @@ class DocxDocumentBuilderTest {
         val xml = entries.getValue("word/document.xml")
         assertTrue(xml.contains("Отчёт &amp; план"))
         assertTrue(xml.contains("Текст &lt;важный&gt;"))
+        assertTrue(xml.contains("<w:rPr><w:b/></w:rPr>"))
         assertFalse(xml.contains("Текст <важный>"))
         assertTrue(entries.getValue("[Content_Types].xml").contains("wordprocessingml.document.main+xml"))
         assertTrue(entries.getValue("_rels/.rels").contains("word/document.xml"))
+        entries.values.forEach { content ->
+            DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(ByteArrayInputStream(content.toByteArray(Charsets.UTF_8)))
+        }
     }
 
     @Test fun parsesMultilineRequestAndBulletLines() {
