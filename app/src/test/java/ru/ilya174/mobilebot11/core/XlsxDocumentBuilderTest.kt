@@ -44,7 +44,7 @@ class XlsxDocumentBuilderTest {
         assertEquals(listOf("Наименование", "Количество", "Цена"), document.headers)
         assertEquals(listOf(listOf("Болты", "10", "25"), listOf("Гайки", "20", "15")), document.rows)
         val sheet = readEntries(XlsxDocumentBuilder.build(document)).getValue("xl/worksheets/sheet1.xml")
-        assertTrue(sheet.contains("C3"))
+        assertTrue(sheet.contains("C4"))
         assertTrue(sheet.contains("Болты"))
     }
 
