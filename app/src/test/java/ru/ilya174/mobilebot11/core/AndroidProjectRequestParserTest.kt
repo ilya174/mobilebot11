@@ -25,7 +25,7 @@ class AndroidProjectRequestParserTest {
     }
 
     @Test
-    fun createsValidatedFixedTemplateMetadata() {
+    fun createsValidatedNotesTemplateMetadata() {
         val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение для заметок")
         assertEquals("MobileBot11 Starter", spec.projectName)
         assertEquals("ru.ilya174.generated.starter", spec.packageName)
@@ -36,6 +36,32 @@ class AndroidProjectRequestParserTest {
     }
 
     @Test
+    fun selectsCounterTemplate() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение счётчик")
+        assertEquals("counter", spec.templateId)
+        assertEquals("Счётчик", spec.appLabel)
+    }
+
+    @Test
+    fun selectsTaskListTemplate() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение список задач")
+        assertEquals("todo", spec.templateId)
+        assertEquals("Список задач", spec.appLabel)
+    }
+
+    @Test
+    fun usesStarterForUnmatchedAndroidRequests() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение для чтения")
+        assertEquals("starter", spec.templateId)
+    }
+
+    @Test
+    fun recognizesConciseAndroidTemplateRequests() {
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android счётчик"))
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android заметки"))
+    }
+
+    @Test
     fun sanitizesControlCharactersAndBoundsDescription() {
         val input = "Android-проект " + "x".repeat(220) + "\n\u0000"
         val spec = AndroidProjectRequestParser.createSpec(input)
@@ -43,9 +69,3 @@ class AndroidProjectRequestParserTest {
         assertTrue(spec.description.none { it.isISOControl() })
     }
 }
-    @Test
-    fun recognizesConciseAndroidTemplateRequests() {
-        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android счётчик"))
-        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android заметки"))
-    }
-
