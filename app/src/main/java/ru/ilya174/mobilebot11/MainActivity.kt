@@ -361,6 +361,29 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun submitAndroidBuild(task: AgentTask) {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
+            return
+        }
+        statusText.text = "Отправляю безопасный запрос на облачную сборку APK…"
+        executor.execute {
+            val result = runCatching {
+                GitHubSync(this).submitAndroidBuildRequest(task.id, task.description, token)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = result.fold(
+                    onSuccess = { branch ->
+                        "Запрос принят GitHub. Ветка: $branch. Сборка запустится автоматически; APK появится в Actions после успешной проверки."
+                    },
+                    onFailure = { "Не удалось отправить запрос на сборку: ${it.message}" }
+                )
+            }
+        }
+    }
+
     private fun uploadArtifactToGitHub(taskId: String, artifactUri: String) {
         val token = runCatching { githubTokenStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
@@ -565,6 +588,21 @@ class MainActivity : Activity() {
                         }
                     }
                 })
+                if (task.status == TaskStatus.COMPLETED &&
+                    AndroidProjectRequestParser.isAndroidProjectRequest(task.description)
+                ) {
+                    card.addView(Button(this).apply {
+                        text = "Собрать APK в облаке"
+                        setOnClickListener {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Запустить облачную сборку?")
+                                .setMessage("В GitHub будет отправлено только проверенное описание Android-проекта. Исходники, Gradle-скрипты и команды с телефона не загружаются. GitHub соберёт APK из фиксированного безопасного шаблона.")
+                                .setPositiveButton("Запустить сборку") { _, _ -> submitAndroidBuild(task) }
+                                .setNegativeButton("Отмена", null)
+                                .show()
+                        }
+                    })
+                }
                 card.addView(Button(this).apply {
                     text = "Подготовить Pull Request"
                     setOnClickListener {
