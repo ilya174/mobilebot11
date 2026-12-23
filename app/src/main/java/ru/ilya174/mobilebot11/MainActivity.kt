@@ -107,7 +107,7 @@ class MainActivity : Activity() {
             text = if (runCatching { githubTokenStore.read() }.getOrNull() != null) {
                 "Токен сохранён на этом устройстве"
             } else {
-                "Создай fine-grained token с Contents: Read and write для mobilebot11"
+                "Нужны права Contents и Pull requests: Read and write для mobilebot11"
             }
             textSize = 12f; setTextColor(Color.rgb(91, 107, 125))
         })
