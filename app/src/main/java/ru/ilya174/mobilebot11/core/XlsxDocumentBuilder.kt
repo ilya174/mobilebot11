@@ -66,15 +66,16 @@ object XlsxDocumentBuilder {
         values.forEach { require(it.length <= MAX_CELL_CHARS) { "Одна ячейка превышает лимит Excel" } }
 
         val sheetRows = buildString {
-            append(rowXml(1, document.headers))
-            document.rows.forEachIndexed { index, row -> append(rowXml(index + 2, row)) }
+            append(rowXml(1, listOf(document.title)))
+            append(rowXml(2, document.headers))
+            document.rows.forEachIndexed { index, row -> append(rowXml(index + 3, row)) }
         }
         val sheetXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView workbookViewId="0"/></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <sheetData>$sheetRows</sheetData>
-<autoFilter ref="A1:${columnName(document.headers.size)}${document.rows.size + 1}"/>
+<autoFilter ref="A2:${columnName(document.headers.size)}${document.rows.size + 2}"/>
 </worksheet>"""
 
         val entries = linkedMapOf(
