@@ -1,0 +1,7 @@
+{
+  "project_name": "MobileBot11 Counter",
+  "package_name": "ru.ilya174.counter",
+  "app_label": "Счётчик",
+  "description": "Простой счётчик с кнопками добавления и сброса",
+  "template_id": "counter"
+}
