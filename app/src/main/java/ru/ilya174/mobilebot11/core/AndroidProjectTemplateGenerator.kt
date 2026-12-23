@@ -30,7 +30,8 @@ object AndroidProjectSpecValidator {
     private val packagePattern = Regex(
         "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,7}$"
     )
-    private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")\n    private val supportedTemplates = setOf("starter", "counter", "notes", "todo")
+    private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")
+    private val supportedTemplates = setOf("starter", "counter", "notes", "todo")
 
     fun validate(spec: AndroidProjectSpec): AndroidProjectSpec {
         require(spec.projectName == spec.projectName.trim() &&
@@ -308,7 +309,7 @@ object AndroidProjectTemplateGenerator {
                         val value = input.text.toString().trim()
                         if (value.isNotEmpty()) {
                             items.addView(TextView(this@MainActivity).apply {
-                                text = "• $value"
+                                text = "• " + value
                                 textSize = 18f
                                 setPadding(8, 12, 8, 12)
                             }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
