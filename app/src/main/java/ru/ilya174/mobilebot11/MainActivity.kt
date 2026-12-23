@@ -5,21 +5,29 @@ import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import ru.ilya174.mobilebot11.core.LocalLlamaGateway
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskRepository
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var taskInput: EditText
     private lateinit var taskList: LinearLayout
     private lateinit var emptyState: TextView
+    private lateinit var statusText: TextView
+    private lateinit var addButton: Button
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
+    private val localModel = LocalLlamaGateway()
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,6 +36,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
         renderTasks()
+    }
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
     }
 
     private fun renderScreen() {
@@ -56,16 +69,22 @@ class MainActivity : Activity() {
         root.addView(taskInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
-        root.addView(Button(this).apply {
+        addButton = Button(this).apply {
             text = "Создать задачу и план"; setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(22, 184, 166)); setOnClickListener { addTask() }
-        }, LinearLayout.LayoutParams(
+        }
+        root.addView(addButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
         ).apply { topMargin = dp(10) })
+        statusText = TextView(this).apply {
+            text = "Локальная модель: 127.0.0.1:8080"; textSize = 12f
+            setTextColor(Color.rgb(91, 107, 125)); setPadding(0, dp(8), 0, dp(4))
+        }
+        root.addView(statusText)
         root.addView(TextView(this).apply {
             text = "Мои задачи"; textSize = 18f
             setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(24), 0, dp(10))
+            setPadding(0, dp(20), 0, dp(10))
         })
         val scroll = ScrollView(this)
         taskList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -86,9 +105,25 @@ class MainActivity : Activity() {
             taskInput.error = "Напиши, что нужно сделать"
             return
         }
-        repository.create(description, planner.createPlan(description))
-        taskInput.text.clear()
-        renderTasks()
+        addButton.isEnabled = false
+        statusText.text = "Пробую составить план локальной нейросетью…"
+        executor.execute {
+            val result = runCatching { localModel.createPlan(description) }
+            val usedModel = result.isSuccess
+            val steps = result.getOrElse { planner.createPlan(description) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                repository.create(description, steps)
+                taskInput.text.clear()
+                addButton.isEnabled = true
+                statusText.text = if (usedModel) {
+                    "План создан локальной моделью llama.cpp"
+                } else {
+                    "llama.cpp недоступен — использован встроенный шаблонный план"
+                }
+                renderTasks()
+            }
+        }
     }
 
     private fun renderTasks() {
