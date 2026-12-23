@@ -1,0 +1,6 @@
+{
+  "project_name": "MobileBot11 Smoke Test",
+  "package_name": "ru.ilya174.smoketest",
+  "app_label": "Проверка сборки",
+  "description": "Проверка удалённой сборки Android APK"
+}
