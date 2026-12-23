@@ -72,4 +72,36 @@ class AndroidProjectTemplateGeneratorTest {
         assertFalse(gradle.contains("Runtime.getRuntime"))
         assertTrue(project.files.single { it.path.endsWith("strings.xml") }.content.contains("Runtime.getRuntime"))
     }
+    @Test
+    fun counterTemplateContainsIncrementResetAndStateRestoration() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "counter"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+        assertTrue(activity.contains("Добавить"))
+        assertTrue(activity.contains("Сбросить"))
+        assertTrue(activity.contains("onSaveInstanceState"))
+    }
+
+    @Test
+    fun notesTemplatePersistsTextLocally() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "notes"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+        assertTrue(activity.contains("getSharedPreferences"))
+        assertTrue(activity.contains("putString"))
+    }
+
+    @Test
+    fun todoTemplateAddsItemsToTheList() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "todo"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+        assertTrue(activity.contains("Добавить задачу"))
+        assertTrue(activity.contains("items.addView"))
+    }
+
+    @Test
+    fun rejectsUnknownTemplateId() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "arbitrary-code"))
+        }
+    }
+
 }
