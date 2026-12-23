@@ -106,7 +106,7 @@ class MainActivity : Activity() {
         githubTokenInput = EditText(this).apply {
             hint = "Вставь токен GitHub сюда"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setBackgroundColor(Color.WHITE)
