@@ -628,7 +628,7 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { readme ->
                     val content = readme.content + if (readme.truncated) {
-                        "\\n\\n[Показана безопасная часть README; текст обрезан по лимиту. ]"
+                        "\n\n[Показана безопасная часть README; текст обрезан по лимиту. ]"
                     } else ""
                     val body = ScrollView(this).apply {
                         addView(TextView(this@MainActivity).apply {
