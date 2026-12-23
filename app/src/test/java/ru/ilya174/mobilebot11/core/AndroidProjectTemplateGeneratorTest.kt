@@ -94,7 +94,7 @@ class AndroidProjectTemplateGeneratorTest {
         val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "todo"))
         val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
         assertTrue(activity.contains("Добавить задачу"))
-        assertTrue(activity.contains("items.addView"))
+        assertTrue(activity.contains("items.addView"))\n        assertTrue(activity.contains("putStringSet"))
     }
 
     @Test
@@ -102,6 +102,15 @@ class AndroidProjectTemplateGeneratorTest {
         assertThrows(IllegalArgumentException::class.java) {
             AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "arbitrary-code"))
         }
+    }
+
+    @Test
+    fun calculatorTemplateSupportsFourOperationsAndDivisionGuard() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "calculator"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+        assertTrue(activity.contains("toDoubleOrNull"))
+        assertTrue(activity.contains("На ноль делить нельзя"))
+        assertTrue(activity.contains("÷"))
     }
 
 }
