@@ -43,3 +43,9 @@ class AndroidProjectRequestParserTest {
         assertTrue(spec.description.none { it.isISOControl() })
     }
 }
+    @Test
+    fun recognizesConciseAndroidTemplateRequests() {
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android счётчик"))
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android заметки"))
+    }
+
