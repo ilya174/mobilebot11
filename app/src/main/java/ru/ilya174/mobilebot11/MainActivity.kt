@@ -266,10 +266,10 @@ class MainActivity : Activity() {
                 when {
                     AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
                         executeAndroidProject(created, description, plannerStatus)
-                    taskExecutor.canCreateHtml(description) ->
-                        executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
                     taskExecutor.canCreatePdf(description) ->
                         executePdfArtifact(created, description, plannerStatus)
+                    taskExecutor.canCreateHtml(description) ->
+                        executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
                     taskExecutor.canCreateXlsx(description) ->
                         executeXlsxArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateDocx(description) ->
