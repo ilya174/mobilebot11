@@ -466,12 +466,16 @@ class MainActivity : Activity() {
             statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
             return
         }
-        statusText.text = "Отправляю ZIP-архив проекта в GitHub…"
+        statusText.text = "Отправляю файл результата в GitHub…"
         executor.execute {
             val result = runCatching {
                 GitHubSync(this).uploadArtifact(
                     Uri.parse(artifactUri), taskId, token,
-                    extension = if (contentResolver.getType(Uri.parse(artifactUri)) == "application/zip") "zip" else "html"
+                    extension = when (contentResolver.getType(Uri.parse(artifactUri))) {
+                        "application/zip" -> "zip"
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+                        else -> "html"
+                    }
                 )
             }
             runOnUiThread {
