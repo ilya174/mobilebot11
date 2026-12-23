@@ -506,6 +506,7 @@ class MainActivity : Activity() {
                     extension = when (contentResolver.getType(Uri.parse(artifactUri))) {
                         "application/zip" -> "zip"
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
                         else -> "html"
                     }
                 )
