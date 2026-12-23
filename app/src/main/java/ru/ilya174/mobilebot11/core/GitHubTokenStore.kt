@@ -19,31 +19,68 @@ class GitHubTokenStore(context: Context) {
 
     fun save(token: String) {
         require(token.isNotBlank()) { "Токен пустой" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(token.trim().toByteArray(Charsets.UTF_8))
-        preferences.edit()
-            .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .apply()
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val encrypted = cipher.doFinal(token.trim().toByteArray(Charsets.UTF_8))
+            preferences.edit()
+                .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(KEY_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+        } catch (error: Exception) {
+            // A permanently invalidated Keystore key cannot encrypt or decrypt data.
+            clear()
+            throw IllegalStateException(
+                "Не удалось сохранить токен. Защищённое хранилище сброшено; введите токен ещё раз.",
+                error
+            )
+        }
     }
 
     fun read(): String? {
         val ciphertext = preferences.getString(KEY_CIPHERTEXT, null) ?: return null
-        val iv = preferences.getString(KEY_IV, null) ?: return null
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            getOrCreateKey(),
-            GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))
-        )
-        val decoded = cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP))
-        return decoded.toString(Charsets.UTF_8)
+        val iv = preferences.getString(KEY_IV, null) ?: run {
+            clear()
+            return null
+        }
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                getOrCreateKey(),
+                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP))
+            )
+            val decoded = cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP))
+            decoded.toString(Charsets.UTF_8)
+        } catch (_: Exception) {
+            // Never keep returning a corrupt or undecryptable credential.
+            clear()
+            null
+        }
+    }
+
+    /** Removes the encrypted token and its device-bound Keystore key. */
+    fun clear() {
+        preferences.edit()
+            .remove(KEY_CIPHERTEXT)
+            .remove(KEY_IV)
+            .apply()
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        }
     }
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val existing = runCatching {
+            keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        }.getOrNull()
+        if (existing != null) return existing
+
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            runCatching { keyStore.deleteEntry(KEY_ALIAS) }
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(

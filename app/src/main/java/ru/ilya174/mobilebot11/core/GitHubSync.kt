@@ -9,6 +9,8 @@ import android.provider.MediaStore
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -88,7 +90,7 @@ class GitHubSync(private val context: Context) {
     /** Downloads a repository file and saves it to Downloads/MobileBot11. */
     fun downloadArtifact(path: String, token: String): Uri {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
-        require(path.isNotBlank() && !path.startsWith("/") && !path.split("/").contains("..") && !path.contains("\\\\")) { "Недопустимый путь файла" }
+        require(isSafeRepositoryPath(path)) { "Недопустимый путь файла" }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Требуется Android 10 или новее" }
 
         val encodedPath = Uri.encode(path, "/")
@@ -96,7 +98,7 @@ class GitHubSync(private val context: Context) {
         val bytes: ByteArray
         try {
             val code = connection.responseCode
-            val response = readResponse(connection, code)
+            val response = readResponse(connection, code, MAX_DOWNLOAD_RESPONSE_BYTES)
             if (code !in 200..299) throw githubError(code, response)
             val json = JSONObject(response)
             require(json.optString("type") == "file") { "По этому пути находится не файл" }
@@ -135,11 +137,12 @@ class GitHubSync(private val context: Context) {
 
     fun uploadArtifact(uri: Uri, taskId: String, token: String): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: throw IllegalStateException("Не удалось прочитать HTML-файл")
-        require(bytes.size <= MAX_UPLOAD_BYTES) { "Файл слишком большой для текущей загрузки" }
+        val bytes = context.contentResolver.openInputStream(uri)?.use {
+            readLimited(it, MAX_UPLOAD_BYTES)
+        } ?: throw IllegalStateException("Не удалось прочитать HTML-файл")
 
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
+            .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
         val path = "artifacts/$safeId.html"
         val existingSha = findExistingSha(path, token)
         val payload = JSONObject().apply {
@@ -178,24 +181,56 @@ class GitHubSync(private val context: Context) {
         }
     }
 
-    private fun openConnection(url: String, token: String, method: String): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun openConnection(url: String, token: String, method: String): HttpURLConnection {
+        val parsed = URL(url)
+        require(parsed.protocol == "https" && parsed.host.equals(API_HOST, ignoreCase = true)) {
+            "Разрешены только HTTPS-запросы к GitHub API"
+        }
+        return (parsed.openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10000
             readTimeout = 30000
+            instanceFollowRedirects = false
+            useCaches = false
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             setRequestProperty("Authorization", "Bearer $token")
         }
+    }
 
-    private fun readResponse(connection: HttpURLConnection, code: Int): String {
+    private fun readResponse(
+        connection: HttpURLConnection,
+        code: Int,
+        maxBytes: Int = MAX_API_RESPONSE_BYTES
+    ): String {
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        return stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        return stream?.use { readLimited(it, maxBytes).toString(Charsets.UTF_8) }.orEmpty()
+    }
+
+    private fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val output = ByteArrayOutputStream(minOf(maxBytes, 8192))
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= maxBytes) { "Ответ или файл превышает допустимый размер" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
+    }
+
+    private fun isSafeRepositoryPath(path: String): Boolean {
+        if (path.isBlank() || path.length > MAX_REPOSITORY_PATH_LENGTH) return false
+        if (path.startsWith("/") || path.contains('\\') || path.contains('\u0000')) return false
+        return path.split("/").all { it.isNotBlank() && it != "." && it != ".." }
     }
 
     private fun githubError(code: Int, response: String): IllegalStateException {
         val message = runCatching { JSONObject(response).optString("message") }.getOrNull().orEmpty()
         return IllegalStateException(when (code) {
+            301, 302, 303, 307, 308 -> "GitHub API перенаправил запрос; перенаправления с токеном запрещены (HTTP $code)"
             401, 403 -> "GitHub отклонил токен или ему не хватает прав (HTTP $code)"
             404 -> "Файл или репозиторий не найден, либо токен не имеет доступа (HTTP 404)"
             else -> "GitHub вернул HTTP $code: $message".trim()
@@ -215,8 +250,12 @@ class GitHubSync(private val context: Context) {
         const val REPOSITORY = "ilya174/mobilebot11"
         const val BRANCH = "main"
         const val API = "https://api.github.com"
+        const val API_HOST = "api.github.com"
         const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
         const val MAX_DOWNLOAD_BYTES = 1024 * 1024
+        const val MAX_DOWNLOAD_RESPONSE_BYTES = 2 * 1024 * 1024
+        const val MAX_API_RESPONSE_BYTES = 4 * 1024 * 1024
+        const val MAX_REPOSITORY_PATH_LENGTH = 1024
         const val MAX_LISTED_SOURCE_FILES = 100
     }
 }
