@@ -30,7 +30,7 @@ object AndroidProjectSpecValidator {
     private val packagePattern = Regex(
         "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,7}$"
     )
-    private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")
+    private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")\n    private val supportedTemplates = setOf("starter", "counter", "notes", "todo")
 
     fun validate(spec: AndroidProjectSpec): AndroidProjectSpec {
         require(spec.projectName == spec.projectName.trim() &&
@@ -49,7 +49,7 @@ object AndroidProjectSpecValidator {
             spec.description.none { it.isISOControl() }) {
             "Описание должно содержать от 1 до 160 печатных символов"
         }
-        require(spec.templateId in SUPPORTED_TEMPLATES) {
+        require(spec.templateId in supportedTemplates) {
             "Неподдерживаемый тип Android-приложения"
         }
         return spec
