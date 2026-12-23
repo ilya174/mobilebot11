@@ -24,6 +24,7 @@ import ru.ilya174.mobilebot11.core.LocalProjectGenerator
 import ru.ilya174.mobilebot11.core.ProjectArchiveWriter
 import ru.ilya174.mobilebot11.core.TaskRepository
 import ru.ilya174.mobilebot11.core.TaskStatus
+import ru.ilya174.mobilebot11.core.TaskStateMachine
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -208,7 +209,7 @@ class MainActivity : Activity() {
                 }
 
                 if (taskExecutor.canCreateHtml(description)) {
-                    val running = created.copy(status = TaskStatus.RUNNING)
+                    val running = TaskStateMachine.transition(created, TaskStatus.RUNNING)
                     repository.update(running)
                     statusText.text = "Генерирую файлы проекта локальной моделью и собираю ZIP…"
                     renderTasks()
@@ -220,10 +221,17 @@ class MainActivity : Activity() {
                             projectArchiveWriter.createArchive(project)
                         }
                         val finished = if (artifact.isSuccess) {
-                            running.copy(status = TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
+                            TaskStateMachine.transition(
+                                running,
+                                TaskStatus.COMPLETED,
+                                artifactUri = artifact.getOrNull()
+                            )
                         } else {
-                            running.copy(status = TaskStatus.FAILED,
-                                error = artifact.exceptionOrNull()?.message ?: "Не удалось собрать архив проекта")
+                            TaskStateMachine.transition(
+                                running,
+                                TaskStatus.FAILED,
+                                error = artifact.exceptionOrNull()?.message ?: "Не удалось собрать архив проекта"
+                            )
                         }
                         repository.update(finished)
                         runOnUiThread {
