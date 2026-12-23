@@ -33,7 +33,7 @@ class DocxDocumentBuilderTest {
     }
 
     @Test fun parsesMultilineRequestAndBulletLines() {
-        val document = DocxDocumentBuilder.fromRequest("План работ\nПервый пункт\n- Второй пункт")
+        val document = DocxDocumentBuilder.fromRequest("План работ\\nПервый пункт\\n- Второй пункт")
         assertEquals("План работ", document.title)
         assertEquals(listOf("Первый пункт", "• Второй пункт"), document.paragraphs)
     }
@@ -45,10 +45,11 @@ class DocxDocumentBuilderTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsEmptyRequest() { DocxDocumentBuilder.fromRequest("  \n ") }
+    fun rejectsEmptyRequest() { DocxDocumentBuilder.fromRequest("  \\n ") }
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsTooManyParagraphs() {
-        DocxDocumentBuilder.fromRequest((1..201).joinToString("\n") { "Строка $it" })
+        // One line becomes the title; 201 remaining lines exceed the 200-paragraph limit.
+        DocxDocumentBuilder.fromRequest((1..202).joinToString("\\n") { "Строка $it" })
     }
 }
