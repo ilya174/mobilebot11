@@ -8,7 +8,7 @@ data class PdfTextLine(val text: String, val isTitle: Boolean = false, val isBla
 object PdfDocumentLayout {
     const val MAX_PARAGRAPHS = 300
     const val MAX_TEXT_CHARS = 40_000
-    const val MAX_LINES = 2_000
+    const val MAX_LINES = 2_200
     const val MAX_PAGES = 50
     const val CHARS_PER_LINE = 82
     const val LINES_PER_PAGE = 44
