@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private lateinit var addButton: Button
     private lateinit var githubTokenInput: EditText
     private lateinit var githubFilesContainer: LinearLayout
+    private lateinit var projectFilesContainer: LinearLayout
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
@@ -140,6 +141,25 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(4))
         }
         root.addView(githubFilesContainer)
+
+        root.addView(TextView(this).apply {
+            text = "Исходники проекта в GitHub"; textSize = 17f
+            setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "Просмотр файлов репозитория только для чтения. Скачивание — в Downloads/MobileBot11."
+            textSize = 12f; setTextColor(Color.rgb(91, 107, 125))
+        })
+        root.addView(Button(this).apply {
+            text = "Обновить исходники проекта"
+            setOnClickListener { loadProjectFiles() }
+        })
+        projectFilesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        root.addView(projectFilesContainer)
 
         root.addView(TextView(this).apply {
             text = "Мои задачи"; textSize = 18f
@@ -295,6 +315,61 @@ class MainActivity : Activity() {
                     }
                 }.onFailure {
                     statusText.text = "Не удалось получить список GitHub: ${it.message}"
+                }
+            }
+        }
+    }
+
+    private fun loadProjectFiles() {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub."
+            return
+        }
+        statusText.text = "Читаю дерево файлов репозитория…"
+        projectFilesContainer.removeAllViews()
+        executor.execute {
+            val result = runCatching { GitHubSync(this).listProjectFiles(token) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { files ->
+                    statusText.text = "Найдено исходных и проектных файлов: ${files.size}"
+                    if (files.isEmpty()) {
+                        projectFilesContainer.addView(TextView(this).apply {
+                            text = "Подходящих файлов не найдено."
+                            textSize = 13f
+                            setTextColor(Color.rgb(91, 107, 125))
+                        })
+                    } else {
+                        files.forEach { file ->
+                            val item = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(10), dp(8), dp(10), dp(8))
+                                setBackgroundColor(Color.WHITE)
+                            }
+                            item.addView(TextView(this).apply {
+                                text = file.path
+                                textSize = 13f
+                                setTextColor(Color.rgb(31, 45, 61))
+                                setTypeface(null, Typeface.BOLD)
+                            })
+                            item.addView(TextView(this).apply {
+                                text = "${file.size} байт"
+                                textSize = 11f
+                                setTextColor(Color.rgb(91, 107, 125))
+                            })
+                            item.addView(Button(this).apply {
+                                text = "Скачать исходник"
+                                setOnClickListener { downloadGithubFile(file.path) }
+                            })
+                            projectFilesContainer.addView(item, LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = dp(6) })
+                        }
+                    }
+                }.onFailure {
+                    statusText.text = "Не удалось прочитать репозиторий: ${it.message}"
                 }
             }
         }
