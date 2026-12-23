@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var addButton: Button
     private lateinit var githubTokenInput: EditText
+    private lateinit var githubFilesContainer: LinearLayout
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
@@ -130,6 +131,16 @@ class MainActivity : Activity() {
                 }
             }
         })
+        root.addView(Button(this).apply {
+            text = "Обновить список файлов GitHub"
+            setOnClickListener { loadGithubFiles() }
+        })
+        githubFilesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        root.addView(githubFilesContainer)
+
         root.addView(TextView(this).apply {
             text = "Мои задачи"; textSize = 18f
             setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
@@ -229,6 +240,80 @@ class MainActivity : Activity() {
                 statusText.text = result.fold(
                     onSuccess = { "Файл отправлен в GitHub: $it" },
                     onFailure = { "Ошибка синхронизации: ${it.message}" }
+                )
+            }
+        }
+    }
+
+    private fun loadGithubFiles() {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub."
+            return
+        }
+        statusText.text = "Получаю список файлов из GitHub…"
+        githubFilesContainer.removeAllViews()
+        executor.execute {
+            val result = runCatching { GitHubSync(this).listArtifacts(token) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { files ->
+                    statusText.text = "Файлов в папке artifacts: ${files.size}"
+                    if (files.isEmpty()) {
+                        githubFilesContainer.addView(TextView(this).apply {
+                            text = "Пока нет файлов в папке artifacts репозитория."
+                            textSize = 13f
+                            setTextColor(Color.rgb(91, 107, 125))
+                        })
+                    } else {
+                        files.forEach { file ->
+                            val item = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(10), dp(8), dp(10), dp(8))
+                                setBackgroundColor(Color.WHITE)
+                            }
+                            item.addView(TextView(this).apply {
+                                text = file.name
+                                textSize = 14f
+                                setTextColor(Color.rgb(31, 45, 61))
+                                setTypeface(null, Typeface.BOLD)
+                            })
+                            item.addView(TextView(this).apply {
+                                text = "${file.size} байт"
+                                textSize = 11f
+                                setTextColor(Color.rgb(91, 107, 125))
+                            })
+                            item.addView(Button(this).apply {
+                                text = "Скачать на телефон"
+                                setOnClickListener { downloadGithubFile(file.path) }
+                            })
+                            githubFilesContainer.addView(item, LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = dp(6) })
+                        }
+                    }
+                }.onFailure {
+                    statusText.text = "Не удалось получить список GitHub: ${it.message}"
+                }
+            }
+        }
+    }
+
+    private fun downloadGithubFile(path: String) {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub."
+            return
+        }
+        statusText.text = "Скачиваю файл из GitHub…"
+        executor.execute {
+            val result = runCatching { GitHubSync(this).downloadArtifact(path, token) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = result.fold(
+                    onSuccess = { "Файл сохранён в Downloads/MobileBot11: ${path.substringAfterLast("/")}" },
+                    onFailure = { "Ошибка скачивания: ${it.message}" }
                 )
             }
         }
