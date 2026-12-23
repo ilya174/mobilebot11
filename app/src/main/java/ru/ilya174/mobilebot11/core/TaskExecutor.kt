@@ -10,8 +10,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * First safe executor: creates a starter HTML page in the public Downloads folder.
- * It does not run shell commands or execute arbitrary generated code.
+ * Creates a safe HTML artifact in Downloads.
+ * Model output is treated only as text and escaped before insertion.
  */
 class TaskExecutor(private val context: Context) {
     fun canCreateHtml(description: String): Boolean {
@@ -19,21 +19,29 @@ class TaskExecutor(private val context: Context) {
         return text.contains("html") || text.contains("сайт") || text.contains("страниц")
     }
 
-    fun createHtmlArtifact(description: String): String {
+    fun createHtmlArtifact(
+        description: String,
+        pageContent: GeneratedPageContent? = null
+    ): String {
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "Для сохранения в Downloads требуется Android 10 или новее"
         }
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val fileName = "mobilebot11_$timestamp.html"
-        val title = description.trim().take(100).ifBlank { "Моя страница" }
-        val html = buildHtml(title, description)
+        val content = pageContent ?: GeneratedPageContent(
+            title = description.trim().take(90).ifBlank { "Моя страница" },
+            heading = description.trim().take(120).ifBlank { "Моя страница" },
+            introduction = description.trim().take(500),
+            sections = listOf("Страница создана MobileBot11.", "Подключи локальную модель, чтобы создавать более подробное содержание.")
+        )
+        val html = buildHtml(content)
 
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-            put(MediaStore.Downloads.MIME_TYPE, "text/html")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MobileBot11")
-            put(MediaStore.Downloads.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/html")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MobileBot11")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
 
         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -44,7 +52,7 @@ class TaskExecutor(private val context: Context) {
                 it.write(html)
             } ?: throw IllegalStateException("Не удалось открыть файл для записи")
             val completed = ContentValues().apply {
-                put(MediaStore.Downloads.IS_PENDING, 0)
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
             }
             context.contentResolver.update(uri, completed, null, null)
             return uri.toString()
@@ -54,9 +62,13 @@ class TaskExecutor(private val context: Context) {
         }
     }
 
-    private fun buildHtml(title: String, description: String): String {
-        val safeTitle = escapeHtml(title)
-        val safeDescription = escapeHtml(description)
+    private fun buildHtml(content: GeneratedPageContent): String {
+        val safeTitle = escapeHtml(content.title)
+        val safeHeading = escapeHtml(content.heading)
+        val safeIntroduction = escapeHtml(content.introduction)
+        val safeSections = content.sections.joinToString("\n") { section ->
+            "      <section><p>${escapeHtml(section)}</p></section>"
+        }
         return """<!doctype html>
 <html lang="ru">
 <head>
@@ -67,18 +79,20 @@ class TaskExecutor(private val context: Context) {
   <style>
     :root { color-scheme: light; font-family: system-ui, sans-serif; }
     body { margin: 0; background: #f3f7fa; color: #172b40; }
-    main { max-width: 760px; margin: 8vh auto; padding: 28px; }
+    main { max-width: 760px; margin: 8vh auto; padding: 20px; }
     article { background: white; border-radius: 18px; padding: 28px;
       box-shadow: 0 12px 36px rgba(16,32,51,.08); }
     h1 { margin-top: 0; color: #102033; }
     .tag { color: #138f83; font-weight: 700; }
+    section { border-top: 1px solid #e6edf2; margin-top: 18px; padding-top: 8px; }
   </style>
 </head>
 <body>
   <main><article>
     <p class="tag">Создано MobileBot11</p>
-    <h1>$safeTitle</h1>
-    <p>$safeDescription</p>
+    <h1>$safeHeading</h1>
+    <p>$safeIntroduction</p>
+$safeSections
   </article></main>
 </body>
 </html>
