@@ -29,6 +29,10 @@ class TaskRepository(context: Context) {
         return task
     }
 
+    fun update(updated: AgentTask) {
+        save(getAll().map { if (it.id == updated.id) updated else it })
+    }
+
     private fun save(tasks: List<AgentTask>) {
         val array = JSONArray()
         tasks.forEach { task ->
@@ -39,6 +43,7 @@ class TaskRepository(context: Context) {
                 put("createdAt", task.createdAt)
                 put("steps", JSONArray(task.steps))
                 put("error", task.error)
+                put("artifactUri", task.artifactUri)
             })
         }
         preferences.edit().putString(KEY_TASKS, array.toString()).apply()
@@ -51,8 +56,15 @@ class TaskRepository(context: Context) {
         }
         val status = runCatching { TaskStatus.valueOf(optString("status", TaskStatus.DRAFT.name)) }
             .getOrDefault(TaskStatus.DRAFT)
-        return AgentTask(optString("id"), optString("description"), status, optLong("createdAt"),
-            steps, optString("error").takeIf { it.isNotBlank() && it != "null" })
+        return AgentTask(
+            optString("id"),
+            optString("description"),
+            status,
+            optLong("createdAt"),
+            steps,
+            optString("error").takeIf { it.isNotBlank() && it != "null" },
+            optString("artifactUri").takeIf { it.isNotBlank() && it != "null" }
+        )
     }
 
     private companion object {
