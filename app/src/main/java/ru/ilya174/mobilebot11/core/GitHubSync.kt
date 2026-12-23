@@ -20,6 +20,13 @@ data class GitHubSourceFile(
     val size: Long
 )
 
+data class AndroidBuildStatus(
+    val state: String,
+    val conclusion: String?,
+    val runId: Long?,
+    val artifactId: Long?
+)
+
 data class GitHubArtifact(
     val name: String,
     val path: String,
