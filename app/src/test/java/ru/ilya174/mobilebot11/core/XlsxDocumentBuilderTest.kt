@@ -28,6 +28,7 @@ class XlsxDocumentBuilderTest {
         assertTrue(sheet.contains("Кофе &lt;арабика&gt;"))
         assertTrue(sheet.contains("Расходы")) // title is used by request parsing; workbook data remains safe inline text
         assertTrue(sheet.contains("r=\"B2\" t=\"inlineStr\""))
+        assertTrue(sheet.contains("r=\\\"B3\\\" t=\\\"inlineStr\\\""))
         assertTrue(sheet.contains("=1+1"))
         assertFalse(sheet.contains("<f>"))
         entries.values.forEach { xml ->
