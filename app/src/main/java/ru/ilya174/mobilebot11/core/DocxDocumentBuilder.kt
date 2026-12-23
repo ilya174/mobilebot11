@@ -64,7 +64,6 @@ object DocxDocumentBuilder {
 
     private fun paragraph(text: String, bold: Boolean = false): String {
         val properties = buildString {
-            if (style != null) append("<w:pStyle w:val=\"$style\"/>")
             if (bold) append("<w:keepNext/>")
         }.let { if (it.isEmpty()) "" else "<w:pPr>$it</w:pPr>" }
         return "<w:p>$properties<w:r><w:t xml:space=\"preserve\">${escapeXml(text)}</w:t></w:r></w:p>"
