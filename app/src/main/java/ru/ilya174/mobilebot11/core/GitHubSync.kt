@@ -135,6 +135,10 @@ class GitHubSync(private val context: Context) {
         }
     }
 
+    /**
+     * Publishes an artifact only to a fresh agent branch and opens a PR.
+     * This method never writes to main and never merges the PR.
+     */
     fun uploadArtifact(uri: Uri, taskId: String, token: String): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
         val bytes = context.contentResolver.openInputStream(uri)?.use {
@@ -144,38 +148,79 @@ class GitHubSync(private val context: Context) {
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
             .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
         val path = "artifacts/$safeId.html"
-        val existingSha = findExistingSha(path, token)
-        val payload = JSONObject().apply {
-            put("message", if (existingSha == null) "Add MobileBot11 generated HTML artifact" else "Update MobileBot11 generated HTML artifact")
-            put("branch", BRANCH)
+        val branch = "agent/artifact-$safeId-${System.currentTimeMillis()}"
+
+        val mainRefConnection = openConnection("$API/repos/$REPOSITORY/git/ref/heads/$BRANCH", token, "GET")
+        val mainSha = try {
+            val code = mainRefConnection.responseCode
+            val response = readResponse(mainRefConnection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            JSONObject(response).optJSONObject("object")?.optString("sha")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("GitHub не вернул SHA основной ветки")
+        } finally {
+            mainRefConnection.disconnect()
+        }
+
+        val createBranchPayload = JSONObject().apply {
+            put("ref", "refs/heads/$branch")
+            put("sha", mainSha)
+        }
+        postJson("$API/repos/$REPOSITORY/git/refs", token, createBranchPayload)
+
+        val existingSha = findExistingSha(path, token, branch)
+        val uploadPayload = JSONObject().apply {
+            put("message", "Add MobileBot11 generated HTML artifact")
+            put("branch", branch)
             put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
             if (existingSha != null) put("sha", existingSha)
         }
-        val connection = openConnection("$API/repos/$REPOSITORY/contents/$path", token, "PUT").apply {
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        putJson("$API/repos/$REPOSITORY/contents/$path", token, uploadPayload)
+
+        val pullPayload = JSONObject().apply {
+            put("title", "Review generated artifact: $safeId")
+            put("head", branch)
+            put("base", BRANCH)
+            put("body", "## Generated artifact review\n\n- File: $path\n- Source: MobileBot11 Android app\n\nPlease inspect the diff before merging. This PR is not merged automatically.")
         }
-        try {
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val response = readResponse(connection, code)
-            if (code !in 200..299) throw githubError(code, response)
-            val content = JSONObject(response).optJSONObject("content")
-            return content?.optString("html_url")?.takeIf { it.isNotBlank() }
-                ?: "https://github.com/$REPOSITORY/blob/$BRANCH/$path"
-        } finally {
-            connection.disconnect()
-        }
+        val pullResponse = postJson("$API/repos/$REPOSITORY/pulls", token, pullPayload)
+        val pullUrl = JSONObject(pullResponse).optString("html_url")
+        return pullUrl.takeIf { it.startsWith("https://github.com/") }
+            ?: throw IllegalStateException("Файл загружен в ветку $branch, но GitHub не вернул ссылку на Pull Request")
     }
 
-    private fun findExistingSha(path: String, token: String): String? {
-        val connection = openConnection("$API/repos/$REPOSITORY/contents/$path?ref=$BRANCH", token, "GET")
+    private fun findExistingSha(path: String, token: String, ref: String): String? {
+        val connection = openConnection("$API/repos/$REPOSITORY/contents/$path?ref=$ref", token, "GET")
         try {
             val code = connection.responseCode
             if (code == 404) return null
             val response = readResponse(connection, code)
             if (code !in 200..299) throw githubError(code, response)
             return JSONObject(response).optString("sha").takeIf { it.isNotBlank() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun postJson(url: String, token: String, payload: JSONObject): String =
+        sendJson(url, token, "POST", payload)
+
+    private fun putJson(url: String, token: String, payload: JSONObject): String =
+        sendJson(url, token, "PUT", payload)
+
+    private fun sendJson(url: String, token: String, method: String, payload: JSONObject): String {
+        val connection = openConnection(url, token, method).apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        try {
+            connection.outputStream.use {
+                it.write(payload.toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = connection.responseCode
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            return response
         } finally {
             connection.disconnect()
         }
