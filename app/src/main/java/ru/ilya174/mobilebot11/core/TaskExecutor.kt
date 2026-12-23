@@ -16,7 +16,8 @@ import java.util.Locale
 class TaskExecutor(private val context: Context) {
     fun canCreateHtml(description: String): Boolean {
         val text = description.lowercase()
-        return text.contains("html") || text.contains("сайт") || text.contains("страниц")
+        return listOf("html", "сайт", "страниц", "веб", "web", "лендинг", "landing")
+            .any { keyword -> text.contains(keyword) }
     }
 
     fun createHtmlArtifact(

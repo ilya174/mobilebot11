@@ -20,8 +20,11 @@ import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
+import ru.ilya174.mobilebot11.core.LocalProjectGenerator
+import ru.ilya174.mobilebot11.core.ProjectArchiveWriter
 import ru.ilya174.mobilebot11.core.TaskRepository
 import ru.ilya174.mobilebot11.core.TaskStatus
+import ru.ilya174.mobilebot11.core.TaskStateMachine
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -39,6 +42,8 @@ class MainActivity : Activity() {
     private val planner = TaskPlanner()
     private val localModel = LocalLlamaGateway()
     private val taskExecutor by lazy { TaskExecutor(this) }
+    private val projectGenerator = LocalProjectGenerator()
+    private val projectArchiveWriter by lazy { ProjectArchiveWriter(this) }
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +79,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
         })
         taskInput = EditText(this).apply {
-            hint = "Например: создай HTML-страницу"; textSize = 16f
+            hint = "Например: создай сайт-визитку с формой обратной связи"; textSize = 16f
             minLines = 2; maxLines = 4; gravity = Gravity.TOP
             setPadding(dp(12), dp(12), dp(12), dp(12)); setBackgroundColor(Color.WHITE)
         }
@@ -82,7 +87,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(10) })
         addButton = Button(this).apply {
-            text = "Создать задачу и план"; setTextColor(Color.WHITE)
+            text = "Запустить задачу"; setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(22, 184, 166)); setOnClickListener { addTask() }
         }
         root.addView(addButton, LinearLayout.LayoutParams(
@@ -102,7 +107,7 @@ class MainActivity : Activity() {
             text = if (runCatching { githubTokenStore.read() }.getOrNull() != null) {
                 "Токен сохранён на этом устройстве"
             } else {
-                "Создай fine-grained token с Contents: Read and write для mobilebot11"
+                "Нужны права Contents и Pull requests: Read and write для mobilebot11"
             }
             textSize = 12f; setTextColor(Color.rgb(91, 107, 125))
         })
@@ -204,33 +209,38 @@ class MainActivity : Activity() {
                 }
 
                 if (taskExecutor.canCreateHtml(description)) {
-                    val running = created.copy(status = TaskStatus.RUNNING)
+                    val running = TaskStateMachine.transition(created, TaskStatus.RUNNING)
                     repository.update(running)
-                    statusText.text = "Создаю HTML-файл в папке Downloads/MobileBot11…"
+                    statusText.text = "Генерирую файлы проекта локальной моделью и собираю ZIP…"
                     renderTasks()
                     executor.execute {
-                        val generatedContent = runCatching {
-                            localModel.generatePageContent(description)
+                        val generatedProject = runCatching {
+                            projectGenerator.generate(description)
                         }
-                        val artifact = runCatching {
-                            taskExecutor.createHtmlArtifact(description, generatedContent.getOrNull())
+                        val artifact = generatedProject.mapCatching { project ->
+                            projectArchiveWriter.createArchive(project)
                         }
                         val finished = if (artifact.isSuccess) {
-                            running.copy(status = TaskStatus.COMPLETED, artifactUri = artifact.getOrNull())
+                            TaskStateMachine.transition(
+                                running,
+                                TaskStatus.COMPLETED,
+                                artifactUri = artifact.getOrNull()
+                            )
                         } else {
-                            running.copy(status = TaskStatus.FAILED,
-                                error = artifact.exceptionOrNull()?.message ?: "Не удалось создать HTML-файл")
+                            TaskStateMachine.transition(
+                                running,
+                                TaskStatus.FAILED,
+                                error = artifact.exceptionOrNull()?.message ?: "Не удалось собрать архив проекта"
+                            )
                         }
                         repository.update(finished)
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             statusText.text = if (artifact.isSuccess) {
-                                val contentStatus = if (generatedContent.isSuccess) {
-                                    "Содержание подготовлено локальной нейросетью."
-                                } else {
-                                    "Локальная модель не подготовила текст — использована безопасная заготовка."
-                                }
-                                "HTML-файл сохранён. $contentStatus $plannerStatus"
+                                val projectStatus = generatedProject.getOrNull()?.let { project ->
+                                    "Создано файлов: ${project.files.size}. ${project.summary}"
+                                } ?: "Проект создан."
+                                "ZIP-архив проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus"
                             } else {
                                 "Не удалось сохранить файл: ${finished.error}"
                             }
@@ -251,10 +261,13 @@ class MainActivity : Activity() {
             statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
             return
         }
-        statusText.text = "Отправляю HTML-файл в GitHub…"
+        statusText.text = "Отправляю ZIP-архив проекта в GitHub…"
         executor.execute {
             val result = runCatching {
-                GitHubSync(this).uploadArtifact(Uri.parse(artifactUri), taskId, token)
+                GitHubSync(this).uploadArtifact(
+                    Uri.parse(artifactUri), taskId, token,
+                    extension = if (contentResolver.getType(Uri.parse(artifactUri)) == "application/zip") "zip" else "html"
+                )
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -429,10 +442,10 @@ class MainActivity : Activity() {
             }
             task.artifactUri?.let { artifact ->
                 card.addView(Button(this).apply {
-                    text = "Открыть созданный HTML-файл"
+                    text = "Открыть файл результата"
                     setOnClickListener {
                         val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(Uri.parse(artifact), "text/html")
+                            setDataAndType(Uri.parse(artifact), contentResolver.getType(Uri.parse(artifact)) ?: "application/octet-stream")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         runCatching { startActivity(intent) }.onFailure {
@@ -445,7 +458,7 @@ class MainActivity : Activity() {
                     setOnClickListener {
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle("Отправить результат на проверку?")
-                            .setMessage("HTML-файл будет загружен в отдельную ветку GitHub и оформлен как Pull Request. Основная ветка main не изменится. Слияние автоматически выполняться не будет.")
+                            .setMessage("Файл результата будет загружен в отдельную ветку GitHub и оформлен как Pull Request. Основная ветка main не изменится. Слияние автоматически выполняться не будет.")
                             .setPositiveButton("Создать Pull Request") { _, _ ->
                                 uploadArtifactToGitHub(task.id, artifact)
                             }
