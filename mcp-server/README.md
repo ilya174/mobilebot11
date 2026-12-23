@@ -62,12 +62,13 @@ If the Claude account does not show request-header authentication, do not enable
 ## Workflow
 
 1. Read `ai-workspace/CLAUDE_ONBOARDING.md` and relevant project instructions.
-2. Inspect the current code and tests.
-3. Create a task-specific `claude/*` branch.
-4. Commit focused changes to that branch.
-5. Run available CI checks and report the exact results.
-6. Open a pull request to `main` with a summary, tests, and known risks.
-7. The repository owner reviews and merges. This MCP server has no merge or deploy tool.
+2. **The first Claude task is read-only:** complete the independent audit in section 8 of `CLAUDE_ONBOARDING.md`. Do not create branches, commits, or PRs during that first audit. Wait for a separate explicit implementation task from the owner.
+3. For later explicitly assigned implementation tasks, inspect the current code and tests.
+4. Create a task-specific `claude/*` branch.
+5. Commit focused changes to that branch.
+6. Run available CI checks and report the exact results.
+7. Open a pull request to `main` with a summary, tests, and known risks.
+8. The repository owner reviews and merges. This MCP server has no merge or deploy tool.
 
 ## Run locally
 
