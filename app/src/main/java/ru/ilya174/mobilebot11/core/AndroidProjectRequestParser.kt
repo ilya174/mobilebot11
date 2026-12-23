@@ -11,8 +11,8 @@ object AndroidProjectRequestParser {
 
     fun isAndroidProjectRequest(description: String): Boolean {
         val normalized = description.lowercase()
-        return androidTerms.any(normalized::contains) &&
-            projectTerms.any(normalized::contains)
+        return androidTerms.any { term -> normalized.contains(term) } &&
+            projectTerms.any { term -> normalized.contains(term) }
     }
 
     fun createSpec(description: String): AndroidProjectSpec {
