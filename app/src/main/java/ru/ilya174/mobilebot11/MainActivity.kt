@@ -20,6 +20,7 @@ import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.GitHubRepositoryExplorer
 import ru.ilya174.mobilebot11.core.GitHubRepositoryCandidate
+import ru.ilya174.mobilebot11.core.GitHubReferenceResearch
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.DocxArtifactWriter
@@ -239,7 +240,14 @@ class MainActivity : Activity() {
         addButton.isEnabled = false
         statusText.text = "Пробую составить план локальной нейросетью…"
         executor.execute {
-            val result = runCatching { localModel.createPlan(description) }
+            val referenceResearch = if (taskExecutor.canCreateHtml(description)) {
+                val token = runCatching { githubTokenStore.read() }.getOrNull()
+                if (token.isNullOrBlank()) null else {
+                    runCatching { GitHubReferenceResearch().collect(description, token) }.getOrNull()
+                }
+            } else null
+            val referenceContext = referenceResearch?.promptContext.orEmpty()
+            val result = runCatching { localModel.createPlan(description, referenceContext) }
             val usedModel = result.isSuccess
             val steps = result.getOrElse { planner.createPlan(description) }
             runOnUiThread {
@@ -257,7 +265,7 @@ class MainActivity : Activity() {
                     AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
                         executeAndroidProject(created, description, plannerStatus)
                     taskExecutor.canCreateHtml(description) ->
-                        executeHtmlProject(created, description, plannerStatus)
+                        executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
                     taskExecutor.canCreateXlsx(description) ->
                         executeXlsxArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateDocx(description) ->
@@ -306,14 +314,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun executeHtmlProject(task: AgentTask, description: String, plannerStatus: String) {
+    private fun executeHtmlProject(task: AgentTask, description: String, plannerStatus: String, referenceContext: String = "", referenceRepositories: List<String> = emptyList()) {
         val running = TaskStateMachine.transition(task, TaskStatus.RUNNING)
         repository.update(running)
         statusText.text = "Генерирую файлы веб-проекта и собираю ZIP…"
         renderTasks()
 
         executor.execute {
-            val generatedProject = runCatching { projectGenerator.generate(description) }
+            val generatedProject = runCatching { projectGenerator.generate(description, referenceContext) }
             val artifact = generatedProject.mapCatching { project ->
                 projectArchiveWriter.createArchive(project)
             }
@@ -337,7 +345,8 @@ class MainActivity : Activity() {
                     val projectStatus = generatedProject.getOrNull()?.let { project ->
                         "Создано файлов: ${project.files.size}. ${project.summary}"
                     } ?: "Проект создан."
-                    "ZIP-архив веб-проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus"
+                    "ZIP-архив веб-проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus" +
+                        if (referenceRepositories.isNotEmpty()) " Использованы справочные README: ${referenceRepositories.joinToString()}" else ""
                 } else {
                     "Не удалось сохранить файл: ${finished.error}"
                 }
