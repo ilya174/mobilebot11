@@ -144,7 +144,7 @@ class GitHubSync(private val context: Context) {
         require(extension in setOf("html", "zip")) { "Недопустимый тип публикуемого артефакта" }
         val bytes = context.contentResolver.openInputStream(uri)?.use {
             readLimited(it, MAX_UPLOAD_BYTES)
-        } ?: throw IllegalStateException("Не удалось прочитать HTML-файл")
+        } ?: throw IllegalStateException("Не удалось прочитать файл результата")
 
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
             .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
@@ -171,7 +171,7 @@ class GitHubSync(private val context: Context) {
 
         val existingSha = findExistingSha(path, token, branch)
         val uploadPayload = JSONObject().apply {
-            put("message", "Add MobileBot11 generated HTML artifact")
+            put("message", "Add MobileBot11 generated project artifact")
             put("branch", branch)
             put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
             if (existingSha != null) put("sha", existingSha)
