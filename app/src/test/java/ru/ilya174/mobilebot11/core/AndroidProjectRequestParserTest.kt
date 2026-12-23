@@ -68,4 +68,11 @@ class AndroidProjectRequestParserTest {
         assertTrue(spec.description.length <= 160)
         assertTrue(spec.description.none { it.isISOControl() })
     }
+    @Test
+    fun selectsCalculatorTemplate() {
+        val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение калькулятор")
+        assertEquals("calculator", spec.templateId)
+        assertEquals("Калькулятор", spec.appLabel)
+    }
+
 }

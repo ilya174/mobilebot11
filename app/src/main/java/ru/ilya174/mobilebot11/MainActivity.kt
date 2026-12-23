@@ -646,7 +646,7 @@ class MainActivity : Activity() {
                         setOnClickListener {
                             AlertDialog.Builder(this@MainActivity)
                                 .setTitle("Запустить облачную сборку?")
-                                .setMessage("В GitHub будет отправлено только проверенное описание Android-проекта. Исходники, Gradle-скрипты и команды с телефона не загружаются. GitHub соберёт APK из фиксированного безопасного шаблона.")
+                                .setMessage("В GitHub будет отправлено только проверенное описание Android-проекта. Исходники, Gradle-скрипты и команды с телефона не загружаются. GitHub соберёт APK из выбранного безопасного шаблона: стартовый экран, счётчик, заметки, список задач или калькулятор.")
                                 .setPositiveButton("Запустить сборку") { _, _ -> submitAndroidBuild(task) }
                                 .setNegativeButton("Отмена", null)
                                 .show()

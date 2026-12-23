@@ -41,6 +41,15 @@ class BuildAndroidProjectTests(unittest.TestCase):
         source = generate_files(spec)["app/src/main/java/ru/ilya174/generated/starter/MainActivity.kt"]
         self.assertIn('text = "Добавить задачу"', source)
         self.assertIn("items.addView", source)
+        self.assertIn('putStringSet("items"', source)
+
+
+    def test_calculator_template_has_four_operations_and_zero_guard(self):
+        spec = validate_request(dict(VALID, template_id="calculator"))
+        source = generate_files(spec)["app/src/main/java/ru/ilya174/generated/starter/MainActivity.kt"]
+        self.assertIn('listOf("+", "−", "×", "÷")', source)
+        self.assertIn("b == 0.0", source)
+        self.assertIn("toDoubleOrNull()", source)
 
     def test_metadata_is_escaped_not_executed(self):
         spec = validate_request(dict(VALID, app_label='Hi <script> "x"', description="Text </resources>"))
