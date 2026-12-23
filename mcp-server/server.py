@@ -1,20 +1,15 @@
 """Read-only MCP server exposing selected public MobileBot11 documentation."""
 from __future__ import annotations
 
-import base64
-import json
 import os
-import re
-import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 REPOSITORY = "ilya174/mobilebot11"
 BRANCH = "hardening/phase-1-security"
-API_ROOT = f"https://api.github.com/repos/{REPOSITORY}/contents"
+RAW_ROOT = f"https://raw.githubusercontent.com/{REPOSITORY}/{urllib.parse.quote(BRANCH, safe='/')}"
 MAX_BYTES = 256 * 1024
 TIMEOUT_SECONDS = 12
 
@@ -52,14 +47,10 @@ def validate_doc_path(path: str) -> str:
 
 def github_get(path: str) -> bytes:
     encoded = urllib.parse.quote(path, safe="/")
-    url = f"{API_ROOT}/{encoded}?ref={urllib.parse.quote(BRANCH, safe='')}"
+    url = f"{RAW_ROOT}/{encoded}"
     request = urllib.request.Request(
         url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "MobileBot11-MCP/0.1",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
+        headers={"User-Agent": "MobileBot11-MCP/0.1"},
         method="GET",
     )
     with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
@@ -67,6 +58,19 @@ def github_get(path: str) -> bytes:
     if len(data) > MAX_BYTES:
         raise ValueError("Document exceeds the 256 KiB response limit.")
     return data
+
+DOC_INDEX = {
+    "docs": [
+        "README.md", "ARCHITECTURE.md", "PROJECT_BLUEPRINT.md",
+        "FILE_CATALOG.md", "SECURITY_MODEL.md", "TEST_STRATEGY.md",
+        "AGENT_PROTOCOL.md", "DECISIONS.md", "CURRENT_AUDIT.md",
+        "ROADMAP.md", "TASK_EXECUTION.md",
+    ],
+    "ai-workspace": [
+        "README.md", "IMPROVEMENTS.md", "FIRST_TASK.md",
+        "CLAUDE_ONBOARDING.md",
+    ],
+}
 
 @mcp.tool()
 def get_project_overview() -> str:
@@ -90,34 +94,17 @@ def get_project_overview() -> str:
 
 @mcp.tool()
 def list_project_documents(folder: str = "ai-workspace") -> str:
-    """List Markdown files in docs/ or ai-workspace/ (read-only)."""
-    if folder not in ("docs", "ai-workspace"):
+    """List indexed Markdown documents in docs/ or ai-workspace/ (read-only)."""
+    if folder not in DOC_INDEX:
         raise ValueError("Allowed folders: docs, ai-workspace.")
-    raw = github_get(folder)
-    entries: Any = json.loads(raw.decode("utf-8"))
-    if not isinstance(entries, list):
-        raise ValueError("GitHub returned an unexpected directory response.")
-    names = sorted(
-        item.get("name", "")
-        for item in entries
-        if item.get("type") == "file" and item.get("name", "").endswith(".md")
-    )
-    return "\n".join(names) if names else "No Markdown documents found."
+    return "\n".join(sorted(DOC_INDEX[folder]))
 
 @mcp.tool()
 def read_project_document(path: str) -> str:
     """Read one approved Markdown document from README.md, docs/, or ai-workspace/."""
     safe_path = validate_doc_path(path)
     raw = github_get(safe_path)
-    # GitHub contents endpoint returns a JSON object with base64-encoded content.
-    payload = json.loads(raw.decode("utf-8"))
-    if payload.get("type") != "file" or payload.get("encoding") != "base64":
-        raise ValueError("The requested path is not a readable file.")
-    encoded = "".join(payload.get("content", "").split())
-    content = base64.b64decode(encoded, validate=True).decode("utf-8")
-    if len(content.encode("utf-8")) > MAX_BYTES:
-        raise ValueError("Document exceeds the 256 KiB response limit.")
-    return content
+    return raw.decode("utf-8")
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")
