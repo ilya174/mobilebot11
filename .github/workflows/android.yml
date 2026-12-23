@@ -41,11 +41,11 @@ jobs:
           mkdir -p build-request-fixture
           cat > build-request-fixture/request.json <<'JSON'
           {
-            "project_name": "MobileBot11 Starter",
+            "project_name": "MobileBot11 Counter",
             "package_name": "ru.ilya174.generated.starter",
-            "app_label": "Моё приложение",
-            "description": "CI generated Android starter fixture",
-            "template_id": "starter"
+            "app_label": "Счётчик",
+            "description": "CI generated Android counter fixture",
+            "template_id": "counter"
           }
           JSON
           python tools/build_android_project.py build-request-fixture/request.json generated-fixture
