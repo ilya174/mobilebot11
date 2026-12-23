@@ -1,0 +1,44 @@
+name: Deploy MCP server to Gagarin
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gagarin-mcp-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Do not expose the deployment credential to a feature branch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GAGARIN_TOKEN: ${{ secrets.GAGARIN_TOKEN }}
+
+    steps:
+      - name: Check out the approved main branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Gagarin CLI
+        run: |
+          go install github.com/gagarin-cloud/gg@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Authenticate Docker with Gagarin registry
+        run: gg registry login
+
+      - name: Build image
+        run: gg build vp9ze5qd/mcp:${{ github.sha }} --context ./mcp-server
+
+      - name: Push image
+        run: gg push vp9ze5qd/mcp:${{ github.sha }}
+
+      - name: Deploy MCP service
+        run: gg deploy vp9ze5qd/mcp:8000 mcp:${{ github.sha }}
+
+      - name: Report Gagarin status
+        if: always()
+        run: gg status vp9ze5qd
