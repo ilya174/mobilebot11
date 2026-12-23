@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.text.InputType
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -14,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
+import ru.ilya174.mobilebot11.core.GitHubSync
+import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.TaskRepository
@@ -27,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var emptyState: TextView
     private lateinit var statusText: TextView
     private lateinit var addButton: Button
+    private lateinit var githubTokenInput: EditText
+    private val githubTokenStore by lazy { GitHubTokenStore(this) }
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
     private val localModel = LocalLlamaGateway()
@@ -85,6 +90,46 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(91, 107, 125)); setPadding(0, dp(8), 0, dp(4))
         }
         root.addView(statusText)
+        root.addView(TextView(this).apply {
+            text = "Синхронизация с GitHub"; textSize = 17f
+            setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = if (runCatching { githubTokenStore.read() }.getOrNull() != null) {
+                "Токен сохранён на этом устройстве"
+            } else {
+                "Создай fine-grained token с Contents: Read and write для mobilebot11"
+            }
+            textSize = 12f; setTextColor(Color.rgb(91, 107, 125))
+        })
+        githubTokenInput = EditText(this).apply {
+            hint = "Вставь токен GitHub сюда"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            singleLine = true
+            textSize = 14f
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.WHITE)
+        }
+        root.addView(githubTokenInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        root.addView(Button(this).apply {
+            text = "Зашифровать и сохранить токен"
+            setOnClickListener {
+                val token = githubTokenInput.text.toString().trim()
+                if (token.isBlank()) {
+                    githubTokenInput.error = "Вставь токен GitHub"
+                } else {
+                    runCatching { githubTokenStore.save(token) }
+                        .onSuccess {
+                            githubTokenInput.text.clear()
+                            statusText.text = "Токен зашифрован и сохранён только на этом устройстве."
+                        }
+                        .onFailure { statusText.text = "Не удалось сохранить токен: ${it.message}" }
+                }
+            }
+        })
         root.addView(TextView(this).apply {
             text = "Мои задачи"; textSize = 18f
             setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
@@ -168,6 +213,27 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun uploadArtifactToGitHub(taskId: String, artifactUri: String) {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
+            return
+        }
+        statusText.text = "Отправляю HTML-файл в GitHub…"
+        executor.execute {
+            val result = runCatching {
+                GitHubSync(this).uploadArtifact(Uri.parse(artifactUri), taskId, token)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = result.fold(
+                    onSuccess = { "Файл отправлен в GitHub: $it" },
+                    onFailure = { "Ошибка синхронизации: ${it.message}" }
+                )
+            }
+        }
+    }
+
     private fun renderTasks() {
         taskList.removeAllViews()
         val tasks = repository.getAll()
@@ -212,6 +278,10 @@ class MainActivity : Activity() {
                             statusText.text = "Не найдено приложение для открытия HTML"
                         }
                     }
+                })
+                card.addView(Button(this).apply {
+                    text = "Отправить файл в GitHub"
+                    setOnClickListener { uploadArtifactToGitHub(task.id, artifact) }
                 })
             }
             taskList.addView(card, LinearLayout.LayoutParams(
