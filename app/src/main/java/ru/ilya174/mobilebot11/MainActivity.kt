@@ -378,6 +378,8 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 statusText.text = result.fold(
                     onSuccess = { branch ->
+                        androidBuildRequestStore.save(task.id, branch)
+                        renderTasks()
                         "Запрос принят GitHub. Ветка: $branch. Сборка запустится автоматически; APK появится в Actions после успешной проверки."
                     },
                     onFailure = { "Не удалось отправить запрос на сборку: ${it.message}" }
