@@ -33,7 +33,10 @@ object PdfDocumentLayout {
     fun layout(document: PdfDocumentContent): List<PdfTextLine> {
         require(document.title.isNotBlank()) { "У документа должен быть заголовок" }
         require(document.paragraphs.size <= MAX_PARAGRAPHS) { "Слишком много абзацев" }
-        val lines = mutableListOf(PdfTextLine(document.title.take(120), isTitle = true))
+        val lines = mutableListOf<PdfTextLine>()
+        wrap(document.title.take(120)).forEachIndexed { index, line ->
+            lines += PdfTextLine(line, isTitle = index == 0)
+        }
         document.paragraphs.forEach { paragraph ->
             if (paragraph.isBlank()) {
                 lines += PdfTextLine("", isBlank = true)
