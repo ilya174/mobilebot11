@@ -21,7 +21,7 @@ class GitHubReferenceResearch(
         }
         if (references.isEmpty()) return GitHubReferenceResearchResult("", emptyList())
 
-        val blocks = references.map { (candidate, readme) ->
+        val blocks = references.mapNotNull { (candidate, readme) ->
             val excerpt = GitHubReferenceResearchRules.cleanExcerpt(readme.content)
             if (excerpt.isBlank()) return@mapNotNull null
             """Repository: ${candidate.fullName}
