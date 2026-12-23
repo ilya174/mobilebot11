@@ -8,6 +8,9 @@ import java.net.URL
 /**
  * Turns a user request into a bounded, multi-file web project using only
  * the local llama.cpp OpenAI-compatible endpoint.
+ *
+ * If the first response is malformed or fails validation, one bounded repair
+ * attempt is made before the error is returned to the task lifecycle.
  */
 class LocalProjectGenerator(
     private val baseUrl: String = "http://127.0.0.1:8080"
@@ -17,6 +20,34 @@ class LocalProjectGenerator(
         require(description.length <= 2000) { "Описание задачи слишком длинное (максимум 2000 символов)" }
 
         val model = resolveModel()
+        var previousFailure: Exception? = null
+        var previousOutput = ""
+
+        repeat(MAX_ATTEMPTS) { attempt ->
+            val prompt = if (attempt == 0) {
+                "Создай готовый небольшой веб-проект по заданию пользователя. Задание: $description"
+            } else {
+                buildRepairPrompt(description, previousFailure, previousOutput)
+            }
+
+            try {
+                val raw = requestCompletion(model, prompt)
+                previousOutput = raw
+                return parseAndValidate(raw)
+            } catch (error: Exception) {
+                previousFailure = error
+                if (attempt == MAX_ATTEMPTS - 1) {
+                    throw IllegalStateException(
+                        "Не удалось получить корректный проект после $MAX_ATTEMPTS попыток: ${error.message}",
+                        error
+                    )
+                }
+            }
+        }
+        throw IllegalStateException("Генерация проекта прервана")
+    }
+
+    private fun requestCompletion(model: String, userPrompt: String): String {
         val payload = JSONObject().apply {
             put("model", model)
             put("temperature", 0.2)
@@ -28,21 +59,40 @@ class LocalProjectGenerator(
             ).put(
                 JSONObject()
                     .put("role", "user")
-                    .put("content", "Создай готовый небольшой веб-проект по заданию пользователя. Задание: " + description)
+                    .put("content", userPrompt)
             ))
         }
 
         val response = JSONObject(request("/v1/chat/completions", "POST", payload.toString()))
-        val raw = response.getJSONArray("choices")
+        return response.getJSONArray("choices")
             .getJSONObject(0)
             .getJSONObject("message")
             .optString("content")
             .trim()
+    }
 
+    private fun buildRepairPrompt(
+        description: String,
+        failure: Exception?,
+        previousOutput: String
+    ): String {
+        val outputExcerpt = previousOutput.take(MAX_REPAIR_OUTPUT_CHARS)
+        return """Предыдущая попытка создать проект не прошла проверку.
+Задание пользователя: $description
+Причина отказа: ${failure?.message ?: "неизвестная ошибка"}
+Предыдущий ответ модели (возможно, обрезан):
+$outputExcerpt
+
+Исправь ответ полностью. Верни только один корректный JSON-объект строго по схеме из системной инструкции.
+Обязательно включи index.html, не используй пустые файлы, дублирующиеся пути и запрещённые расширения.
+Не объясняй исправления и не используй Markdown."""
+    }
+
+    private fun parseAndValidate(raw: String): GeneratedProject {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         require(start >= 0 && end > start) {
-            "Локальная модель не вернула JSON проекта. Попробуй сократить или уточнить задание."
+            "Локальная модель не вернула JSON проекта"
         }
 
         val json = JSONObject(raw.substring(start, end + 1))
@@ -98,6 +148,9 @@ class LocalProjectGenerator(
     }
 
     private companion object {
+        const val MAX_ATTEMPTS = 2
+        const val MAX_REPAIR_OUTPUT_CHARS = 12000
+
         const val SYSTEM_PROMPT = """Ты опытный разработчик небольших веб-проектов. Верни только один корректный JSON-объект без Markdown и пояснений.
 Формат: {"name":"имя проекта","summary":"краткое описание","files":[{"path":"index.html","content":"полный код файла"},{"path":"styles.css","content":"полный код файла"},{"path":"app.js","content":"полный код файла"}]}.
 Создай 3-5 законченных файлов. index.html обязателен. Используй обычные HTML, CSS и JavaScript без сборщиков, внешних CDN, библиотек и сетевых зависимостей. Интерфейс должен быть адаптивным, аккуратным и доступным с телефона. Все кнопки должны выполнять понятное действие. Не используй серверные команды, секреты, токены, абсолютные пути, ../, скрытые файлы или бинарные данные. Пиши содержимое файлов как корректные JSON-строки с экранированием кавычек и переносов строк. Не сокращай код многоточиями. Весь пользовательский текст — на русском, если пользователь не попросил другой язык."""
