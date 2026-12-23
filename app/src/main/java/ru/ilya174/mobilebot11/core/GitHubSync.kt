@@ -20,10 +20,16 @@ class GitHubSync(private val context: Context) {
 
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val path = "artifacts/$safeId.html"
+        val existingSha = findExistingSha(path, token)
         val payload = JSONObject().apply {
-            put("message", "Add MobileBot11 generated HTML artifact")
+            put("message", if (existingSha == null) {
+                "Add MobileBot11 generated HTML artifact"
+            } else {
+                "Update MobileBot11 generated HTML artifact"
+            })
             put("branch", BRANCH)
             put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            if (existingSha != null) put("sha", existingSha)
         }
 
         val connection = (URL("$API/repos/$REPOSITORY/contents/$path").openConnection() as HttpURLConnection).apply {
@@ -55,6 +61,30 @@ class GitHubSync(private val context: Context) {
             val content = JSONObject(response).optJSONObject("content")
             return content?.optString("html_url")?.takeIf { it.isNotBlank() }
                 ?: "https://github.com/$REPOSITORY/blob/$BRANCH/$path"
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun findExistingSha(path: String, token: String): String? {
+        val connection = (URL("$API/repos/$REPOSITORY/contents/$path?ref=$BRANCH")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 20000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+        try {
+            val code = connection.responseCode
+            if (code == 404) return null
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IllegalStateException("Не удалось проверить файл в GitHub (HTTP $code)")
+            }
+            return JSONObject(response).optString("sha").takeIf { it.isNotBlank() }
         } finally {
             connection.disconnect()
         }
