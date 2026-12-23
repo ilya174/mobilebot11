@@ -48,13 +48,7 @@ Then run:
 gg resource add vp9ze5qd/claude-github-auth external --env-file .env
 ```
 
-Attach it to the service:
-
-```bash
-gg deps add vp9ze5qd/mcp claude-github-auth
-```
-
-The exact CLI syntax should be checked with `gg resource add --help` and `gg deps --help` for the installed CLI version. Do not display the env file or its values. Remove the local env file securely after Gagarin confirms the resource was created.
+After Gagarin confirms the resource was created, ask the project operator to attach `claude-github-auth` to service `mcp` using the Gagarin `set_deps` operation. The complete dependency list must preserve any dependencies already in use. Do not guess a CLI command or redeploy with incomplete environment settings. Do not display the env file or its values. Remove the local env file securely after Gagarin confirms the resource was created.
 
 ## Claude connector setup
 
