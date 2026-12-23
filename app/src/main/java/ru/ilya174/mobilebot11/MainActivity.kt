@@ -18,6 +18,8 @@ import android.widget.TextView
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
 import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
+import ru.ilya174.mobilebot11.core.GitHubRepositoryExplorer
+import ru.ilya174.mobilebot11.core.GitHubRepositoryCandidate
 import ru.ilya174.mobilebot11.core.TaskPlanner
 import ru.ilya174.mobilebot11.core.TaskExecutor
 import ru.ilya174.mobilebot11.core.DocxArtifactWriter
@@ -43,6 +45,8 @@ class MainActivity : Activity() {
     private lateinit var githubTokenInput: EditText
     private lateinit var githubFilesContainer: LinearLayout
     private lateinit var projectFilesContainer: LinearLayout
+    private lateinit var githubRepoQueryInput: EditText
+    private lateinit var githubRepoResultsContainer: LinearLayout
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
@@ -180,6 +184,33 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(4))
         }
         root.addView(projectFilesContainer)
+
+        root.addView(TextView(this).apply {
+            text = "Поиск проектов на GitHub"; textSize = 17f
+            setTextColor(Color.rgb(16, 32, 51)); setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = "Ищет публичные репозитории и читает README. Чужой код не запускается."
+            textSize = 12f; setTextColor(Color.rgb(91, 107, 125))
+        })
+        githubRepoQueryInput = EditText(this).apply {
+            hint = "Например: android offline notes app"
+            textSize = 14f; setSingleLine(true)
+            setPadding(dp(12), dp(10), dp(12), dp(10)); setBackgroundColor(Color.WHITE)
+        }
+        root.addView(githubRepoQueryInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
+        root.addView(Button(this).apply {
+            text = "Найти примеры на GitHub"
+            setOnClickListener { searchGithubRepositories() }
+        })
+        githubRepoResultsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        root.addView(githubRepoResultsContainer)
 
         root.addView(TextView(this).apply {
             text = "Мои задачи"; textSize = 18f
@@ -517,6 +548,104 @@ class MainActivity : Activity() {
                     onSuccess = { "Файл отправлен в GitHub: $it" },
                     onFailure = { "Ошибка синхронизации: ${it.message}" }
                 )
+            }
+        }
+    }
+
+    private fun searchGithubRepositories() {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub."
+            return
+        }
+        val query = githubRepoQueryInput.text.toString()
+        statusText.text = "Ищу публичные GitHub-репозитории…"
+        githubRepoResultsContainer.removeAllViews()
+        executor.execute {
+            val result = runCatching { GitHubRepositoryExplorer().searchRepositories(query, token) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { repositories ->
+                    statusText.text = "Найдено подходящих репозиториев: ${repositories.size}"
+                    if (repositories.isEmpty()) {
+                        githubRepoResultsContainer.addView(TextView(this).apply {
+                            text = "Ничего не найдено. Попробуй изменить поисковую фразу."
+                            textSize = 13f; setTextColor(Color.rgb(91, 107, 125))
+                        })
+                    } else {
+                        repositories.forEach { candidate ->
+                            val card = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(10), dp(8), dp(10), dp(8))
+                                setBackgroundColor(Color.WHITE)
+                            }
+                            card.addView(TextView(this).apply {
+                                text = candidate.fullName
+                                textSize = 14f; setTextColor(Color.rgb(31, 45, 61))
+                                setTypeface(null, Typeface.BOLD)
+                            })
+                            val metadata = listOfNotNull(
+                                candidate.language.takeIf { it.isNotBlank() },
+                                "★ ${candidate.stars}"
+                            ).joinToString(" · ")
+                            card.addView(TextView(this).apply {
+                                text = metadata; textSize = 11f
+                                setTextColor(Color.rgb(91, 107, 125))
+                            })
+                            if (candidate.description.isNotBlank()) {
+                                card.addView(TextView(this).apply {
+                                    text = candidate.description; textSize = 12f
+                                    setTextColor(Color.rgb(75, 89, 105))
+                                })
+                            }
+                            card.addView(Button(this).apply {
+                                text = "Читать README"
+                                setOnClickListener { showGithubReadme(candidate) }
+                            })
+                            githubRepoResultsContainer.addView(card, LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = dp(6) })
+                        }
+                    }
+                }.onFailure { error ->
+                    statusText.text = "Поиск GitHub не удался: ${error.message}"
+                }
+            }
+        }
+    }
+
+    private fun showGithubReadme(candidate: GitHubRepositoryCandidate) {
+        val token = runCatching { githubTokenStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            statusText.text = "Сначала сохрани токен GitHub."
+            return
+        }
+        statusText.text = "Читаю README ${candidate.fullName}…"
+        executor.execute {
+            val result = runCatching { GitHubRepositoryExplorer().readReadme(candidate.fullName, token) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { readme ->
+                    val content = readme.content + if (readme.truncated) {
+                        "\\n\\n[Показана безопасная часть README; текст обрезан по лимиту. ]"
+                    } else ""
+                    val body = ScrollView(this).apply {
+                        addView(TextView(this@MainActivity).apply {
+                            text = content; textSize = 13f
+                            setTextColor(Color.rgb(31, 45, 61))
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                        })
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("${candidate.fullName} · ${readme.fileName}")
+                        .setView(body)
+                        .setPositiveButton("Закрыть", null)
+                        .show()
+                    statusText.text = "README загружен. Содержимое показано как недоверочный справочный текст."
+                }.onFailure { error ->
+                    statusText.text = "Не удалось прочитать README: ${error.message}"
+                }
             }
         }
     }
