@@ -14,6 +14,14 @@ import java.util.Locale
  * Model output is treated only as text and escaped before insertion.
  */
 class TaskExecutor(private val context: Context) {
+    fun canCreateDocx(description: String): Boolean {
+        val text = description.lowercase()
+        val documentKeywords = listOf("docx", "word", "ворд", "документ", "отчёт", "отчет")
+        val creationKeywords = listOf("создай", "создать", "сделай", "сделать", "напиши", "подготовь", "generate", "create", "write")
+        return documentKeywords.any(text::contains) &&
+            (creationKeywords.any(text::contains) || text.contains("файл"))
+    }
+
     fun canCreateHtml(description: String): Boolean {
         val text = description.lowercase()
         return listOf("html", "сайт", "страниц", "веб", "web", "лендинг", "landing")
