@@ -12,6 +12,12 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class GitHubSourceFile(
+    val name: String,
+    val path: String,
+    val size: Long
+)
+
 data class GitHubArtifact(
     val name: String,
     val path: String,
@@ -50,10 +56,39 @@ class GitHubSync(private val context: Context) {
         }
     }
 
+    /** Lists source and project files from the repository tree (read-only). */
+    fun listProjectFiles(token: String): List<GitHubSourceFile> {
+        require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
+        val connection = openConnection("$API/repos/$REPOSITORY/git/trees/$BRANCH?recursive=1", token, "GET")
+        try {
+            val code = connection.responseCode
+            val response = readResponse(connection, code)
+            if (code !in 200..299) throw githubError(code, response)
+            val tree = JSONObject(response).optJSONArray("tree") ?: JSONArray()
+            val allowed = setOf("kt", "java", "xml", "gradle", "kts", "md", "json", "html", "css", "js", "yml", "yaml", "properties", "txt")
+            return buildList {
+                for (i in 0 until tree.length()) {
+                    val item = tree.optJSONObject(i) ?: continue
+                    if (item.optString("type") != "blob") continue
+                    val path = item.optString("path")
+                    val ext = path.substringAfterLast(".", "").lowercase()
+                    if (ext !in allowed || path.startsWith(".github/")) continue
+                    add(GitHubSourceFile(
+                        name = path.substringAfterLast("/"),
+                        path = path,
+                        size = item.optLong("size", 0L)
+                    ))
+                }
+            }.sortedBy { it.path }.take(MAX_LISTED_SOURCE_FILES)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** Downloads a repository file and saves it to Downloads/MobileBot11. */
     fun downloadArtifact(path: String, token: String): Uri {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub" }
-        require(path.startsWith("artifacts/") && !path.contains("..")) { "Недопустимый путь файла" }
+        require(path.isNotBlank() && !path.startsWith("/") && !path.split("/").contains("..") && !path.contains("\\\\")) { "Недопустимый путь файла" }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { "Требуется Android 10 или новее" }
 
         val encodedPath = Uri.encode(path, "/")
@@ -182,5 +217,6 @@ class GitHubSync(private val context: Context) {
         const val API = "https://api.github.com"
         const val MAX_UPLOAD_BYTES = 5 * 1024 * 1024
         const val MAX_DOWNLOAD_BYTES = 1024 * 1024
+        const val MAX_LISTED_SOURCE_FILES = 100
     }
 }
