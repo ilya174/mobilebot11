@@ -17,6 +17,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test remote Android project generator
+        run: python -m unittest discover -s tools/tests -v
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -29,6 +35,22 @@ jobs:
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
       - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Generate fixed Android starter fixture
+        run: |
+          mkdir -p build-request-fixture
+          cat > build-request-fixture/request.json <<'JSON'
+          {
+            "project_name": "MobileBot11 Counter",
+            "package_name": "ru.ilya174.generated.starter",
+            "app_label": "Счётчик",
+            "description": "CI generated Android counter fixture",
+            "template_id": "counter"
+          }
+          JSON
+          python tools/build_android_project.py build-request-fixture/request.json generated-fixture
+      - name: Build generated Android starter APK
+        working-directory: generated-fixture
         run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
