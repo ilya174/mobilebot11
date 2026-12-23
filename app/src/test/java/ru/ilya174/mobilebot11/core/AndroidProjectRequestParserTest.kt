@@ -30,6 +30,8 @@ class AndroidProjectRequestParserTest {
         assertEquals("MobileBot11 Starter", spec.projectName)
         assertEquals("ru.ilya174.generated.starter", spec.packageName)
         assertEquals("Создай Android-приложение для заметок", spec.description)
+        assertEquals("notes", spec.templateId)
+        assertEquals("Заметки", spec.appLabel)
         assertEquals(spec, AndroidProjectSpecValidator.validate(spec))
     }
 
