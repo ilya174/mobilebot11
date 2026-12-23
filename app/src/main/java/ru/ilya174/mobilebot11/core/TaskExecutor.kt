@@ -18,8 +18,8 @@ class TaskExecutor(private val context: Context) {
         val text = description.lowercase()
         val documentKeywords = listOf("docx", "word", "ворд", "документ", "отчёт", "отчет")
         val creationKeywords = listOf("создай", "создать", "сделай", "сделать", "напиши", "подготовь", "generate", "create", "write")
-        return documentKeywords.any(text::contains) &&
-            (creationKeywords.any(text::contains) || text.contains("файл"))
+        return documentKeywords.any { keyword -> text.contains(keyword) } &&
+            (creationKeywords.any { keyword -> text.contains(keyword) } || text.contains("файл"))
     }
 
     fun canCreateHtml(description: String): Boolean {
