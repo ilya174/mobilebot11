@@ -53,6 +53,16 @@ class ProjectValidatorTest {
     }
 
     @Test
+    fun rejectsReservedArchiveMetadataName() {
+        val project = validProject().copy(
+            files = validProject().files + ProjectFile("PROJECT-INFO.txt", "collision")
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ProjectValidator.validate(project)
+        }
+    }
+
+    @Test
     fun requiresIndexHtml() {
         val project = validProject().copy(
             files = listOf(ProjectFile("readme.md", "No entry page"))
