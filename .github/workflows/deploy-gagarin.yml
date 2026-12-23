@@ -30,12 +30,13 @@ jobs:
       - name: Authenticate Docker with Gagarin registry
         run: gg registry login
 
-      - name: Build and push image
-        working-directory: mcp-server
-        run: gg build vp9ze5qd/mcp:${{ github.sha }} --push
+      - name: Build image
+        run: gg build vp9ze5qd/mcp:${{ github.sha }} --context ./mcp-server
+
+      - name: Push image
+        run: gg push vp9ze5qd/mcp:${{ github.sha }}
 
       - name: Deploy MCP service
-        working-directory: mcp-server
         run: gg deploy vp9ze5qd/mcp:8000 mcp:${{ github.sha }}
 
       - name: Report Gagarin status
