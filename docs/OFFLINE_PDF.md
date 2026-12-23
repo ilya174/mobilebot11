@@ -25,6 +25,6 @@ Example:
 
 - Up to 300 paragraphs.
 - Up to 40,000 input characters.
-- Up to 2,000 rendered lines and 50 pages.
+- Up to 2,200 rendered lines and 50 pages.
 - Text-only output; no images, tables, links, or rich typography.
 - The renderer does not interpret HTML, Markdown, scripts, or external content.
