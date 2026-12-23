@@ -25,6 +25,13 @@ class PdfDocumentLayoutTest {
         assertTrue(lines.any { it.text.isNotEmpty() })
     }
 
+    @Test fun wrapsLongTitleAcrossMultipleLines() {
+        val lines = PdfDocumentLayout.layout(PdfDocumentContent("Заголовок ".repeat(12), emptyList()))
+        assertTrue(lines.size > 1)
+        assertTrue(lines.first().isTitle)
+        assertFalse(lines[1].isTitle)
+    }
+
     @Test fun paginatesWithoutLosingLines() {
         val source = (1..100).map { PdfTextLine("Строка $it") }
         val pages = PdfDocumentLayout.paginate(source)
