@@ -398,6 +398,7 @@ class GitHubSync(private val context: Context) {
         sendJson(url, token, "PUT", payload)
 
     private fun sendJson(url: String, token: String, method: String, payload: JSONObject): String {
+        GitHubWriteTargetPolicy.requireAllowed(method, url, payload, BRANCH)
         val connection = openConnection(url, token, method).apply {
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
