@@ -126,6 +126,8 @@ def _validate_write_target(method: str, endpoint: str,
     if parsed.scheme or parsed.netloc or parsed.fragment:
         raise ValueError("GitHub write endpoint must be a relative API path.")
     path = urllib.parse.unquote(parsed.path).lstrip("/")
+    if "\\\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
+        raise ValueError("GitHub write endpoint contains an unsafe path.")
     data = payload or {}
 
     if path == "git/refs":
