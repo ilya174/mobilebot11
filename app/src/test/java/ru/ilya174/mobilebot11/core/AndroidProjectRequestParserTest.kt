@@ -49,6 +49,17 @@ class AndroidProjectRequestParserTest {
         assertEquals("Список задач", spec.appLabel)
     }
 
+
+    @Test
+    fun selectsInventoryTemplateForRussianAndEnglishRequests() {
+        val russian = AndroidProjectRequestParser.createSpec("Создай Android-приложение для учёта товаров на складе")
+        assertEquals("inventory", russian.templateId)
+        assertEquals("Складской учёт", russian.appLabel)
+
+        val english = AndroidProjectRequestParser.createSpec("Create Android inventory app")
+        assertEquals("inventory", english.templateId)
+    }
+
     @Test
     fun usesStarterForUnmatchedAndroidRequests() {
         val spec = AndroidProjectRequestParser.createSpec("Создай Android-приложение для чтения")
