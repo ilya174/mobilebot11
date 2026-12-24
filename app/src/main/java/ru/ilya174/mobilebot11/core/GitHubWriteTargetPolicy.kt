@@ -19,13 +19,22 @@ internal object GitHubWriteTargetPolicy {
     ) {
         if (method.uppercase() in setOf("GET", "HEAD")) return
 
-        val path = URL(url).path
+        val parsed = URL(url)
+        require(parsed.protocol == "https" && parsed.host.equals("api.github.com", ignoreCase = true)) {
+            "GitHub write rejected: only the GitHub API host is allowed."
+        }
+        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
         val targetBranch = when {
-            path.endsWith("/git/refs") -> payload.optString("ref")
+            path == "git/refs" -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
                 ?.removePrefix("refs/heads/")
-            path.contains("/contents/") -> payload.optString("branch")
-            path.endsWith("/pulls") -> payload.optString("head")
+            path.startsWith("git/refs/heads/") ->
+                path.removePrefix("git/refs/heads/")
+            path.startsWith("contents/") -> payload.optString("branch")
+            path == "pulls" -> payload.optString("head")
+                .substringAfter(":", payload.optString("head"))
+            path == "git/blobs" || path == "git/trees" || path == "git/commits" ->
+                payload.optString("_validatedTargetBranch").takeIf { it.isNotBlank() }
             else -> null
         }
 
