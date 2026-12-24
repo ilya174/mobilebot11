@@ -32,7 +32,7 @@ class TaskExecutionWorker(
             // A RUNNING checkpoint means the OS stopped a previous worker attempt.
             // Reset it before safely repeating the idempotent artifact-generation flow.
             val current = repository.get(taskId) ?: return Result.failure()
-            val prepared = if (current.executionSteps.firstOrNull()?.status == ExecutionStepStatus.RUNNING) {
+            val prepared = if (current.executionSteps.any { it.status == ExecutionStepStatus.RUNNING || it.status == ExecutionStepStatus.FAILED }) {
                 repository.prepareRetry(taskId)
             } else {
                 current
