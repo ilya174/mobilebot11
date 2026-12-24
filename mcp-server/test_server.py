@@ -184,3 +184,17 @@ def test_github_request_accepts_matching_branch_targets(endpoint, payload, metho
             target_branch="claude/feature",
         ) == {}
         urlopen.assert_called_once()
+
+
+
+def test_github_request_rejects_method_endpoint_mismatch():
+    with patch("server.urllib.request.urlopen") as urlopen:
+        with pytest.raises(ValueError):
+            github_request(
+                "POST",
+                "git/refs/heads/claude/feature",
+                "placeholder-token",
+                {"sha": "abc"},
+                target_branch="claude/feature",
+            )
+        urlopen.assert_not_called()
