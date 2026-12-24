@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.work.WorkManager
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
 import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
@@ -71,6 +72,9 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
         renderTasks()
+        WorkManager.getInstance(this)
+            .getWorkInfosByTagLiveData(TaskWorkScheduler.ALL_TASKS_TAG)
+            .observe(this) { renderTasks() }
     }
 
     override fun onDestroy() {
