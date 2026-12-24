@@ -1,4 +1,5 @@
 import pytest
+import server
 
 from server import (
     validate_claude_branch,
