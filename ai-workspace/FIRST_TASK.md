@@ -1,7 +1,7 @@
 # Первое задание для GitHub Copilot
 
 **ID:** MB-AI-ONBOARD-001  
-**Статус:** READY_FOR_REVIEW  
+**Статус:** NEW  
 **Тип:** ознакомление и аудит без изменения кода  
 **Ветка:** hardening/phase-1-security
 
