@@ -42,10 +42,7 @@ internal object GitHubWriteTargetPolicy {
             path.startsWith("git/refs/heads/") ->
                 path.removePrefix("git/refs/heads/")
             path.startsWith("contents/") -> payload.optString("branch")
-            path == "pulls" -> payload.optString("head").let { head ->
-                if (head.contains(":") && head.substringBefore(":") != "ilya174") null
-                else head.substringAfter(":", head)
-            }
+            path == "pulls" -> pullRequestHeadBranch(payload.optString("head"))
             else -> null
         }
         val baseBranch = if (path == "pulls") payload.optString("base") else null
@@ -53,6 +50,14 @@ internal object GitHubWriteTargetPolicy {
         require(isAllowedWriteTarget(method, path, targetBranch, baseBranch, defaultBranch)) {
             "GitHub write rejected: method, endpoint, head, and base must match an isolated agent branch."
         }
+    }
+
+    internal fun pullRequestHeadBranch(head: String): String? {
+        if (head.isBlank()) return null
+        if (!head.contains(":")) return head
+        val owner = head.substringBefore(":")
+        if (owner != "ilya174") return null
+        return head.substringAfter(":").takeIf { it.isNotBlank() }
     }
 
     internal fun isAllowedWriteTarget(
