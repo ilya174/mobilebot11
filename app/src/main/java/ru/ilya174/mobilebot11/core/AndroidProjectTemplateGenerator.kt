@@ -31,7 +31,7 @@ object AndroidProjectSpecValidator {
         "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*){1,7}$"
     )
     private val projectNamePattern = Regex("^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,39}$")
-    private val supportedTemplates = setOf("starter", "counter", "notes", "todo", "calculator")
+    private val supportedTemplates = setOf("starter", "counter", "notes", "todo", "calculator", "inventory")
 
     fun validate(spec: AndroidProjectSpec): AndroidProjectSpec {
         require(spec.projectName == spec.projectName.trim() &&
@@ -342,6 +342,169 @@ object AndroidProjectTemplateGenerator {
                 }
             }
         """.trimIndent() + "\n"
+        "inventory" -> """
+            package ${spec.packageName}
+
+            import android.app.Activity
+            import android.os.Bundle
+            import android.text.InputType
+            import android.view.Gravity
+            import android.view.ViewGroup
+            import android.widget.Button
+            import android.widget.EditText
+            import android.widget.LinearLayout
+            import android.widget.ScrollView
+            import android.widget.TextView
+            import org.json.JSONArray
+            import org.json.JSONObject
+
+            class MainActivity : Activity() {
+                private data class StockItem(val name: String, val quantity: Int)
+
+                private val stock = mutableListOf<StockItem>()
+                private lateinit var preferences: android.content.SharedPreferences
+                private lateinit var itemsView: LinearLayout
+
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    preferences = getSharedPreferences("inventory", MODE_PRIVATE)
+                    loadItems()
+
+                    val root = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(20, 20, 20, 20)
+                    }
+                    val heading = TextView(this).apply {
+                        text = "Складской учёт"
+                        textSize = 24f
+                        gravity = Gravity.CENTER
+                        setPadding(0, 8, 0, 16)
+                    }
+                    val nameInput = EditText(this).apply {
+                        hint = "Название товара"
+                        singleLine = true
+                    }
+                    val quantityInput = EditText(this).apply {
+                        hint = "Количество"
+                        inputType = InputType.TYPE_CLASS_NUMBER
+                        setText("1")
+                    }
+                    val addButton = Button(this).apply {
+                        text = "Добавить товар"
+                        setOnClickListener {
+                            val name = nameInput.text.toString().trim()
+                            val quantity = quantityInput.text.toString().toIntOrNull()
+                            if (name.isNotEmpty() && name.length <= 80 && name.none { it.isISOControl() } && quantity != null && quantity in 1..99999) {
+                                val existing = stock.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+                                if (existing >= 0) {
+                                    val old = stock[existing]
+                                    stock[existing] = old.copy(quantity = (old.quantity + quantity).coerceAtMost(99999))
+                                } else {
+                                    stock.add(StockItem(name, quantity))
+                                }
+                                saveItems()
+                                nameInput.text.clear()
+                                quantityInput.setText("1")
+                                renderItems()
+                            } else {
+                                nameInput.error = when { name.isEmpty() -> "Введите название"; name.length > 80 -> "Не более 80 символов"; name.any { it.isISOControl() } -> "Недопустимые управляющие символы"; else -> null }
+                                quantityInput.error = if (quantity == null || quantity !in 1..99999) "Введите количество от 1 до 99999" else null
+                            }
+                        }
+                    }
+                    itemsView = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+                    val scroll = ScrollView(this).apply { addView(itemsView) }
+
+                    root.addView(heading)
+                    root.addView(nameInput)
+                    root.addView(quantityInput)
+                    root.addView(addButton)
+                    root.addView(scroll, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                    ))
+                    setContentView(root)
+                    renderItems()
+                }
+
+                private fun loadItems() {
+                    runCatching {
+                        val array = JSONArray(preferences.getString("items", "[]"))
+                        for (index in 0 until array.length()) {
+                            val item = array.getJSONObject(index)
+                            val name = item.optString("name").trim()
+                            val quantity = item.optInt("quantity", 0)
+                            if (name.isNotEmpty() && name.length <= 80 && quantity in 1..99999) {
+                                stock.add(StockItem(name, quantity))
+                            }
+                        }
+                    }.onFailure {
+                        stock.clear()
+                        preferences.edit().putString("items", "[]").apply()
+                    }
+                }
+
+                private fun saveItems() {
+                    val array = JSONArray()
+                    stock.forEach { item ->
+                        array.put(JSONObject().put("name", item.name).put("quantity", item.quantity))
+                    }
+                    preferences.edit().putString("items", array.toString()).apply()
+                }
+
+                private fun renderItems() {
+                    itemsView.removeAllViews()
+                    if (stock.isEmpty()) {
+                        itemsView.addView(TextView(this).apply {
+                            text = "Список товаров пока пуст"
+                            textSize = 16f
+                            gravity = Gravity.CENTER
+                            setPadding(8, 24, 8, 24)
+                        })
+                        return
+                    }
+                    stock.forEachIndexed { index, item ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, 6, 0, 6)
+                        }
+                        val label = TextView(this).apply {
+                            text = "${item.name}\nКоличество: ${item.quantity}"
+                            textSize = 16f
+                        }
+                        row.addView(label, LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                        ))
+                        row.addView(Button(this).apply {
+                            text = "−"
+                            contentDescription = "Уменьшить количество"
+                            setOnClickListener {
+                                val current = stock.getOrNull(index) ?: return@setOnClickListener
+                                if (current.quantity <= 1) stock.removeAt(index)
+                                else stock[index] = current.copy(quantity = current.quantity - 1)
+                                saveItems()
+                                renderItems()
+                            }
+                        }, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        row.addView(Button(this).apply {
+                            text = "+"
+                            contentDescription = "Увеличить количество"
+                            setOnClickListener {
+                                val current = stock.getOrNull(index) ?: return@setOnClickListener
+                                if (current.quantity < 99999) {
+                                    stock[index] = current.copy(quantity = current.quantity + 1)
+                                    saveItems()
+                                    renderItems()
+                                }
+                            }
+                        }, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        itemsView.addView(row)
+                    }
+                }
+            }
+        """.trimIndent() + "\n"
         "calculator" -> """
             package ${spec.packageName}
 
@@ -429,9 +592,7 @@ object AndroidProjectTemplateGenerator {
         """.trimIndent() + "\n"
     }
 
-    private val SUPPORTED_TEMPLATES = setOf("starter", "counter", "notes", "todo")
-
-    private fun validateGeneratedFiles(files: List<AndroidProjectFile>) {
+        private fun validateGeneratedFiles(files: List<AndroidProjectFile>) {
         require(files.size == EXPECTED_FILE_COUNT) { "Шаблон содержит неожиданное число файлов" }
         require(files.map { it.path }.distinct().size == files.size) { "В шаблоне есть повторяющиеся пути" }
         files.forEach { file ->
@@ -451,7 +612,7 @@ object AndroidProjectTemplateGenerator {
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
-        .replace("'", "\\'")
+        .replace("\u0027", "&apos;")
 
     private fun kotlinString(value: String): String = value
         .replace("\\", "\\\\")

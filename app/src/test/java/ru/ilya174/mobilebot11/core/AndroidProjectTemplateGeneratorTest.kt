@@ -98,6 +98,22 @@ class AndroidProjectTemplateGeneratorTest {
         assertTrue(activity.contains("putStringSet"))
     }
 
+
+    @Test
+    fun inventoryTemplatePersistsStockAndSupportsQuantityChanges() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "inventory"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+
+        assertTrue(activity.contains("getSharedPreferences(\"inventory\""))
+        assertTrue(activity.contains("JSONArray"))
+        assertTrue(activity.contains("JSONObject"))
+        assertTrue(activity.contains("Добавить товар"))
+        assertTrue(activity.contains("Уменьшить количество"))
+        assertTrue(activity.contains("Увеличить количество"))
+        assertTrue(activity.contains("99999"))
+        assertTrue(activity.contains("saveItems()"))
+    }
+
     @Test
     fun rejectsUnknownTemplateId() {
         assertThrows(IllegalArgumentException::class.java) {

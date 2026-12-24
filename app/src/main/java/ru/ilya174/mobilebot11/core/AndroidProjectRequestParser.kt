@@ -7,7 +7,7 @@ package ru.ilya174.mobilebot11.core
  */
 object AndroidProjectRequestParser {
     private val androidTerms = listOf("android", "андроид")
-    private val projectTerms = listOf("проект", "прилож", "каркас", "шаблон", "apk", "project", "app", "scaffold", "template", "счетчик", "счётчик", "замет", "список задач", "список дел", "задачник", "counter", "notes", "todo", "калькулятор", "calculator")
+    private val projectTerms = listOf("проект", "прилож", "каркас", "шаблон", "apk", "project", "app", "scaffold", "template", "счетчик", "счётчик", "замет", "список задач", "список дел", "задачник", "counter", "notes", "todo", "калькулятор", "calculator", "склад", "учет", "инвентар", "товар", "остатк", "inventory", "stock")
 
     fun isAndroidProjectRequest(description: String): Boolean {
         val normalized = description.lowercase()
@@ -29,6 +29,7 @@ object AndroidProjectRequestParser {
 
         val normalized = safeDescription.lowercase().replace('ё', 'е')
         val templateId = when {
+            listOf("склад", "учет", "инвентар", "товар", "остатк", "inventory", "stock").any { it in normalized } -> "inventory"
             "счетчик" in normalized || "counter" in normalized -> "counter"
             "замет" in normalized || "notes" in normalized -> "notes"
             "список задач" in normalized || "список дел" in normalized ||
@@ -41,6 +42,7 @@ object AndroidProjectRequestParser {
             "notes" -> "Заметки"
             "todo" -> "Список задач"
             "calculator" -> "Калькулятор"
+            "inventory" -> "Складской учёт"
             else -> "Моё приложение"
         }
 
