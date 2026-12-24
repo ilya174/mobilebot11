@@ -231,6 +231,7 @@ def test_github_request_rejects_pull_request_from_other_owner():
     "contents/%2e%2e/git/refs",
     "contents//README.md",
     "contents/%5c..%5csecret",
+    "contents/%252e%252e/git/refs",
 ])
 def test_github_request_rejects_unsafe_write_endpoint_paths(endpoint):
     with patch("server.urllib.request.urlopen") as urlopen:
