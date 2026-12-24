@@ -7,25 +7,30 @@
 
 ## Цель
 
-Подключиться к общему протоколу работы двух ИИ и подтвердить, что правила из `ai-workspace/README.md` понятны и применимы к текущему репозиторию MobileBot11.
+Подключиться к общему протоколу работы ИИ-команды (ChatGPT, GitHub Copilot и Claude) и подтвердить, что правила из `ai-workspace/README.md` понятны и применимы к текущему репозиторию MobileBot11.
 
 ## Обязательно прочитать
 
 1. `ai-workspace/README.md`
 2. `ai-workspace/IMPROVEMENTS.md`
-3. `docs/PROJECT_BLUEPRINT.md`
-4. `docs/ARCHITECTURE.md`
-5. `docs/SECURITY_MODEL.md`
-6. `docs/AGENT_PROTOCOL.md`
-7. `docs/TEST_STRATEGY.md`
-8. `docs/CURRENT_AUDIT.md`
-9. Корневой `README.md`
+3. `ai-workspace/CLAUDE_ONBOARDING.md`
+4. `docs/PROJECT_BLUEPRINT.md`
+5. `docs/ARCHITECTURE.md`
+6. `docs/SECURITY_MODEL.md`
+7. `docs/AGENT_PROTOCOL.md`
+8. `docs/TEST_STRATEGY.md`
+9. `docs/CURRENT_AUDIT.md`
+10. `docs/ROADMAP.md`
+11. `docs/DECISIONS.md`
+12. `docs/FILE_CATALOG.md`
+13. `docs/TASK_EXECUTION.md`
+14. Корневой `README.md`
 
 Если какой-либо файл отсутствует в текущей ветке, укажи это явно. Не восстанавливай его содержимое по памяти или догадкам.
 
 ## Задачи
 
-1. Кратко перескажи назначение `ai-workspace/` и разделение ролей ChatGPT и Copilot.
+1. Кратко перескажи назначение `ai-workspace/` и разделение ролей ChatGPT, Copilot и Claude.
 2. Проверь, соответствуют ли ссылки и названия документов фактической структуре репозитория.
 3. Сверь ключевые ограничения протокола с текущими workflow и конфигурацией проекта.
 4. Проверь, не противоречат ли инструкции существующим документам или настройкам.
