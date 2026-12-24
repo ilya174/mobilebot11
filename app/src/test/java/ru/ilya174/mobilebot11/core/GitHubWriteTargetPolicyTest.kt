@@ -72,6 +72,12 @@ class GitHubWriteTargetPolicyTest {
         ))
     }
 
+    @Test fun acceptsOnlyPullRequestHeadsFromRepositoryOwner() {
+        assertTrue(GitHubWriteTargetPolicy.pullRequestHeadBranch("agent/task") == "agent/task")
+        assertTrue(GitHubWriteTargetPolicy.pullRequestHeadBranch("ilya174:agent/task") == "agent/task")
+        assertFalse(GitHubWriteTargetPolicy.pullRequestHeadBranch("attacker:agent/task") != null)
+    }
+
     @Test fun acceptsPullRequestFromAgentIntoMain() {
         assertTrue(GitHubWriteTargetPolicy.isAllowedWriteTarget(
             "POST", "pulls", "agent/artifact-task-1", "main"
