@@ -179,6 +179,18 @@ def _validate_write_target(method: str, endpoint: str,
     raise ValueError("GitHub write endpoint is not allowed.")
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward authenticated GitHub requests through redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_github_request(request: urllib.request.Request):
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=TIMEOUT_SECONDS)
+
+
 def github_request(method: str, endpoint: str, token: str,
                    payload: dict[str, Any] | None = None, *,
                    target_branch: str | None = None) -> Any:
@@ -202,7 +214,7 @@ def github_request(method: str, endpoint: str, token: str,
         method=method,
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with _open_github_request(request) as response:
             raw = response.read(MAX_TOTAL_CHANGE_BYTES + 1024)
         return json.loads(raw.decode("utf-8")) if raw else {}
     except urllib.error.HTTPError as exc:
