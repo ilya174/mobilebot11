@@ -22,20 +22,22 @@ class TaskRepository(context: Context) {
         }
     }
 
+    fun get(taskId: String): AgentTask? = getAll().firstOrNull { it.id == taskId }
+
     /**
-     * Converts tasks left in RUNNING after process death into retryable failures.
-     * The generated artifact is not assumed to exist unless it was persisted.
-     *
-     * @return number of interrupted tasks recovered.
+     * Converts interrupted tasks and their active checkpoint into retryable failures.
+     * An artifact is never considered complete until its saved URI is independently opened.
      */
     fun recoverInterruptedTasks(): Int {
         val tasks = getAll()
         var recovered = 0
+        val now = System.currentTimeMillis()
         val updated = tasks.map { task ->
             if (task.status == TaskStatus.RUNNING) {
                 recovered += 1
+                val recoveredSteps = TaskExecutionProgress.recover(task.executionSteps, now)
                 TaskStateMachine.transition(
-                    task,
+                    task.copy(executionSteps = recoveredSteps, updatedAt = now),
                     TaskStatus.FAILED,
                     error = "Работа была прервана закрытием приложения или перезапуском устройства. Можно повторить задачу."
                 )
@@ -48,14 +50,62 @@ class TaskRepository(context: Context) {
     }
 
     fun create(description: String, steps: List<String>): AgentTask {
-        val task = AgentTask(UUID.randomUUID().toString(), description.trim(), TaskStatus.PLANNED,
-            System.currentTimeMillis(), steps)
+        val now = System.currentTimeMillis()
+        val task = AgentTask(
+            id = UUID.randomUUID().toString(),
+            description = description.trim(),
+            status = TaskStatus.PLANNED,
+            createdAt = now,
+            steps = steps,
+            executionSteps = TaskExecutionProgress.initial(now),
+            attemptCount = 0,
+            updatedAt = now
+        )
         save(getAll() + task)
         return task
     }
 
     fun update(updated: AgentTask) {
-        save(getAll().map { if (it.id == updated.id) updated else it })
+        save(getAll().map { if (it.id == updated.id) updated.copy(updatedAt = System.currentTimeMillis()) else it })
+    }
+
+    fun startStep(taskId: String, index: Int): AgentTask = mutate(taskId) { task ->
+        task.copy(executionSteps = TaskExecutionProgress.start(
+            task.executionSteps, index, System.currentTimeMillis()
+        ))
+    }
+
+    fun completeStep(taskId: String, index: Int): AgentTask = mutate(taskId) { task ->
+        task.copy(executionSteps = TaskExecutionProgress.complete(
+            task.executionSteps, index, System.currentTimeMillis()
+        ))
+    }
+
+    fun failStep(taskId: String, index: Int, message: String): AgentTask = mutate(taskId) { task ->
+        task.copy(executionSteps = TaskExecutionProgress.fail(
+            task.executionSteps, index, message, System.currentTimeMillis()
+        ))
+    }
+
+    fun prepareRetry(taskId: String): AgentTask = mutate(taskId) { task ->
+        require(task.status == TaskStatus.RUNNING) { "Повтор можно подготовить только для запущенной задачи" }
+        val now = System.currentTimeMillis()
+        task.copy(
+            executionSteps = TaskExecutionProgress.resetForRetry(task.executionSteps, now),
+            attemptCount = task.attemptCount + 1,
+            updatedAt = now
+        )
+    }
+
+    private fun mutate(taskId: String, transform: (AgentTask) -> AgentTask): AgentTask {
+        var result: AgentTask? = null
+        val updated = getAll().map { task ->
+            if (task.id == taskId) transform(task).also { result = it }
+            else task
+        }
+        check(result != null) { "Задача не найдена: $taskId" }
+        save(updated)
+        return result!!
     }
 
     private fun save(tasks: List<AgentTask>) {
@@ -69,9 +119,23 @@ class TaskRepository(context: Context) {
                 put("steps", JSONArray(task.steps))
                 put("error", task.error)
                 put("artifactUri", task.artifactUri)
+                put("attemptCount", task.attemptCount)
+                put("updatedAt", task.updatedAt)
+                put("executionSteps", JSONArray().apply {
+                    task.executionSteps.forEach { step ->
+                        put(JSONObject().apply {
+                            put("title", step.title)
+                            put("status", step.status.name)
+                            put("updatedAt", step.updatedAt)
+                            put("error", step.error)
+                        })
+                    }
+                })
             })
         }
-        preferences.edit().putString(KEY_TASKS, array.toString()).apply()
+        check(preferences.edit().putString(KEY_TASKS, array.toString()).commit()) {
+            "Не удалось надёжно сохранить состояние задач"
+        }
     }
 
     private fun JSONObject.toTask(): AgentTask {
@@ -81,14 +145,43 @@ class TaskRepository(context: Context) {
         }
         val status = runCatching { TaskStatus.valueOf(optString("status", TaskStatus.DRAFT.name)) }
             .getOrDefault(TaskStatus.DRAFT)
+        val now = optLong("updatedAt", optLong("createdAt"))
+        val executionSteps = if (has("executionSteps")) {
+            val saved = optJSONArray("executionSteps") ?: JSONArray()
+            buildList {
+                for (index in 0 until saved.length()) {
+                    val item = saved.optJSONObject(index) ?: continue
+                    val stepStatus = runCatching {
+                        ExecutionStepStatus.valueOf(item.optString("status", ExecutionStepStatus.PENDING.name))
+                    }.getOrDefault(ExecutionStepStatus.PENDING)
+                    add(ExecutionStepProgress(
+                        item.optString("title"),
+                        stepStatus,
+                        item.optLong("updatedAt"),
+                        item.optString("error").takeIf { it.isNotBlank() && it != "null" }
+                    ))
+                }
+            }
+        } else {
+            // Backward-compatible migration for tasks saved before execution checkpoints existed.
+            val legacy = TaskExecutionProgress.initial(now)
+            when (status) {
+                TaskStatus.COMPLETED -> legacy.map { it.copy(status = ExecutionStepStatus.COMPLETED) }
+                TaskStatus.RUNNING -> TaskExecutionProgress.start(legacy, 0, now)
+                else -> legacy
+            }
+        }
         return AgentTask(
-            optString("id"),
-            optString("description"),
-            status,
-            optLong("createdAt"),
-            steps,
-            optString("error").takeIf { it.isNotBlank() && it != "null" },
-            optString("artifactUri").takeIf { it.isNotBlank() && it != "null" }
+            id = optString("id"),
+            description = optString("description"),
+            status = status,
+            createdAt = optLong("createdAt"),
+            steps = steps,
+            error = optString("error").takeIf { it.isNotBlank() && it != "null" },
+            artifactUri = optString("artifactUri").takeIf { it.isNotBlank() && it != "null" },
+            executionSteps = executionSteps,
+            attemptCount = optInt("attemptCount", 0).coerceAtLeast(0),
+            updatedAt = now
         )
     }
 
