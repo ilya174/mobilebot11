@@ -35,6 +35,7 @@ import ru.ilya174.mobilebot11.core.TaskStateMachine
 import ru.ilya174.mobilebot11.core.AndroidProjectRequestParser
 import ru.ilya174.mobilebot11.core.AndroidProjectTaskRunner
 import ru.ilya174.mobilebot11.core.AndroidBuildRequestStore
+import ru.ilya174.mobilebot11.core.TaskWorkScheduler
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -66,14 +67,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         repository = TaskRepository(this)
-        val recoveredTasks = repository.recoverInterruptedTasks()
         window.statusBarColor = Color.rgb(16, 32, 51)
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
         renderTasks()
-        if (recoveredTasks > 0) {
-            statusText.text = "Восстановлено прерванных задач: $recoveredTasks. Их можно запустить повторно."
-        }
     }
 
     override fun onDestroy() {
@@ -283,160 +280,56 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun executeAndroidProject(task: AgentTask, description: String, plannerStatus: String) {
-        val transitioned = TaskStateMachine.transition(task, TaskStatus.RUNNING)
-        repository.update(transitioned)
-        val running = repository.startStep(task.id, 0)
-        statusText.text = "Создаю безопасный Android-шаблон и собираю ZIP…"
+    private fun enqueueArtifactTask(task: AgentTask, message: String) {
+        val current = repository.get(task.id) ?: task
+        val running = if (current.status == TaskStatus.PLANNED) {
+            TaskStateMachine.transition(current, TaskStatus.RUNNING).also(repository::update)
+        } else {
+            current
+        }
+        statusText.text = message
         renderTasks()
-
-        executor.execute {
-            val generated = runCatching { androidProjectTaskRunner.generate(description) }
-            val artifact = generated.map { it.artifactUri }
-            val finished = finishArtifactTask(running, artifact, "Не удалось создать Android-проект")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    val project = generated.getOrNull()
-                    "Android-проект «${project?.projectName}»: ${project?.fileCount ?: 0} файлов. ZIP сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
-                } else {
-                    "Не удалось завершить Android-проект: ${finished.error}"
+        runCatching { TaskWorkScheduler.enqueue(this, running.id) }
+            .onFailure { error ->
+                val latest = repository.get(task.id) ?: running
+                if (latest.status == TaskStatus.RUNNING) {
+                    repository.update(
+                        TaskStateMachine.transition(
+                            latest,
+                            TaskStatus.FAILED,
+                            error = "Не удалось поставить задачу в фоновую очередь: ${error.message ?: "ошибка планировщика"}"
+                        )
+                    )
                 }
+                statusText.text = "Не удалось запустить фоновую задачу: ${error.message}"
                 renderTasks()
             }
-        }
     }
 
-    private fun executeHtmlProject(task: AgentTask, description: String, plannerStatus: String, referenceContext: String = "", referenceRepositories: List<String> = emptyList()) {
-        val transitioned = TaskStateMachine.transition(task, TaskStatus.RUNNING)
-        repository.update(transitioned)
-        val running = repository.startStep(task.id, 0)
-        statusText.text = "Генерирую файлы веб-проекта и собираю ZIP…"
-        renderTasks()
+    private fun executeAndroidProject(task: AgentTask, description: String, plannerStatus: String) {
+        enqueueArtifactTask(task, "Задача поставлена в фоновую очередь: подготовка Android-проекта. $plannerStatus")
+    }
 
-        executor.execute {
-            val generatedProject = runCatching { projectGenerator.generate(description, referenceContext) }
-            val artifact = generatedProject.mapCatching { project ->
-                projectArchiveWriter.createArchive(project)
-            }
-            val finished = finishArtifactTask(running, artifact, "Не удалось собрать архив проекта")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    val projectStatus = generatedProject.getOrNull()?.let { project ->
-                        "Создано файлов: ${project.files.size}. ${project.summary}"
-                    } ?: "Проект создан."
-                    "ZIP-архив веб-проекта сохранён и проверен в Downloads/MobileBot11. $projectStatus $plannerStatus" +
-                        if (referenceRepositories.isNotEmpty()) " Использованы справочные README: ${referenceRepositories.joinToString()}" else ""
-                } else {
-                    "Не удалось завершить веб-проект: ${finished.error}"
-                }
-                renderTasks()
-            }
-        }
+    private fun executeHtmlProject(
+        task: AgentTask,
+        description: String,
+        plannerStatus: String,
+        referenceContext: String = "",
+        referenceRepositories: List<String> = emptyList()
+    ) {
+        enqueueArtifactTask(task, "Задача поставлена в фоновую очередь: генерация веб-проекта. $plannerStatus")
     }
 
     private fun executeDocxArtifact(task: AgentTask, description: String, plannerStatus: String) {
-        val transitioned = TaskStateMachine.transition(task, TaskStatus.RUNNING)
-        repository.update(transitioned)
-        val running = repository.startStep(task.id, 0)
-        statusText.text = "Создаю документ Word (.docx)…"
-        renderTasks()
-        executor.execute {
-            val artifact = runCatching { docxArtifactWriter.create(description) }
-            val finished = finishArtifactTask(running, artifact, "Не удалось создать DOCX")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    "Документ Word сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
-                } else {
-                    "Не удалось завершить DOCX: ${finished.error}"
-                }
-                renderTasks()
-            }
-        }
+        enqueueArtifactTask(task, "Задача поставлена в фоновую очередь: создание документа Word. $plannerStatus")
     }
 
     private fun executePdfArtifact(task: AgentTask, description: String, plannerStatus: String) {
-        val transitioned = TaskStateMachine.transition(task, TaskStatus.RUNNING)
-        repository.update(transitioned)
-        val running = repository.startStep(task.id, 0)
-        statusText.text = "Создаю PDF-документ…"
-        renderTasks()
-        executor.execute {
-            val artifact = runCatching { pdfArtifactWriter.create(description) }
-            val finished = finishArtifactTask(running, artifact, "Не удалось создать PDF")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    "PDF-документ сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
-                } else {
-                    "Не удалось завершить PDF: ${finished.error}"
-                }
-                renderTasks()
-            }
-        }
+        enqueueArtifactTask(task, "Задача поставлена в фоновую очередь: создание PDF. $plannerStatus")
     }
 
     private fun executeXlsxArtifact(task: AgentTask, description: String, plannerStatus: String) {
-        val transitioned = TaskStateMachine.transition(task, TaskStatus.RUNNING)
-        repository.update(transitioned)
-        val running = repository.startStep(task.id, 0)
-        statusText.text = "Создаю таблицу Excel (.xlsx)…"
-        renderTasks()
-        executor.execute {
-            val artifact = runCatching { xlsxArtifactWriter.create(description) }
-            val finished = finishArtifactTask(running, artifact, "Не удалось создать XLSX")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    "Таблица Excel сохранена и проверена в Downloads/MobileBot11. $plannerStatus"
-                } else {
-                    "Не удалось завершить XLSX: ${finished.error}"
-                }
-                renderTasks()
-            }
-        }
-    }
-
-    /**
-     * Persist a checkpoint before and after generation, then independently open the
-     * saved URI. A task is completed only when the output can actually be read.
-     */
-    private fun finishArtifactTask(
-        running: AgentTask,
-        artifact: Result<String>,
-        fallbackError: String
-    ): AgentTask {
-        val uri = artifact.getOrNull()
-        if (uri.isNullOrBlank()) {
-            val message = artifact.exceptionOrNull()?.message?.takeIf { it.isNotBlank() } ?: fallbackError
-            repository.failStep(running.id, 0, message)
-            val latest = repository.get(running.id) ?: running
-            return TaskStateMachine.transition(latest, TaskStatus.FAILED, error = message)
-        }
-
-        repository.completeStep(running.id, 0)
-        repository.startStep(running.id, 1)
-        val readable = runCatching {
-            contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
-        }.getOrDefault(false)
-
-        return if (readable) {
-            repository.completeStep(running.id, 1)
-            val latest = repository.get(running.id) ?: running
-            TaskStateMachine.transition(latest, TaskStatus.COMPLETED, artifactUri = uri)
-        } else {
-            val message = "Файл создан, но проверка чтения не пройдена. Повтори генерацию."
-            repository.failStep(running.id, 1, message)
-            val latest = repository.get(running.id) ?: running
-            TaskStateMachine.transition(latest, TaskStatus.FAILED, error = message)
-        }
+        enqueueArtifactTask(task, "Задача поставлена в фоновую очередь: создание таблицы Excel. $plannerStatus")
     }
 
     private fun retryTask(task: AgentTask) {
@@ -457,41 +350,23 @@ class MainActivity : Activity() {
         }
         repository.update(running)
         repository.prepareRetry(task.id)
-        val active = repository.startStep(task.id, 0)
-        statusText.text = when {
-            isAndroidProject -> "Повторно создаю Android-шаблон…"
-            isPdf -> "Повторно создаю PDF-документ…"
-            isXlsx -> "Повторно создаю таблицу Excel…"
-            isDocx -> "Повторно создаю документ Word…"
-            else -> "Повторно выполняю веб-проект локальной моделью…"
-        }
+        statusText.text = "Повторная генерация добавлена в фоновую очередь."
         renderTasks()
-
-        executor.execute {
-            val artifact = runCatching {
-                when {
-                    isAndroidProject -> androidProjectTaskRunner.generate(task.description).artifactUri
-                    isPdf -> pdfArtifactWriter.create(task.description)
-                    isXlsx -> xlsxArtifactWriter.create(task.description)
-                    isDocx -> docxArtifactWriter.create(task.description)
-                    else -> {
-                        val project = projectGenerator.generate(task.description)
-                        projectArchiveWriter.createArchive(project)
-                    }
+        runCatching { TaskWorkScheduler.enqueue(this, task.id) }
+            .onFailure { error ->
+                val latest = repository.get(task.id) ?: running
+                if (latest.status == TaskStatus.RUNNING) {
+                    repository.update(
+                        TaskStateMachine.transition(
+                            latest,
+                            TaskStatus.FAILED,
+                            error = "Не удалось поставить повторную задачу в очередь: ${error.message ?: "ошибка планировщика"}"
+                        )
+                    )
                 }
-            }
-            val finished = finishArtifactTask(active, artifact, "Не удалось повторно создать проект")
-            repository.update(finished)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
-                    if (isPdf) "PDF-документ повторно создан, сохранён и проверен в Downloads/MobileBot11." else "Повторная генерация завершена, файл сохранён и проверен в Downloads/MobileBot11."
-                } else {
-                    "Повторная генерация не удалась: ${finished.error}"
-                }
+                statusText.text = "Не удалось перезапустить задачу: ${error.message}"
                 renderTasks()
             }
-        }
     }
 
     private fun submitAndroidBuild(task: AgentTask) {
