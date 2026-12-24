@@ -103,7 +103,7 @@ def test_write_access_requires_api_key(monkeypatch):
     [None, "", "main", "feature/work", "claude/../main", "claude//invalid"],
 )
 def test_github_request_rejects_unsafe_write_targets_before_network(method, branch):
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 method,
@@ -126,7 +126,7 @@ def test_github_request_allows_a_valid_claude_branch():
         def read(self, _limit):
             return b"{}"
 
-    with patch("server.urllib.request.urlopen", return_value=FakeResponse()) as urlopen:
+    with patch("server._open_github_request", return_value=FakeResponse()) as urlopen:
         assert github_request(
             "POST",
             "git/blobs",
@@ -148,7 +148,7 @@ def test_github_request_allows_a_valid_claude_branch():
     ],
 )
 def test_github_request_rejects_endpoint_or_payload_branch_mismatch(endpoint, payload, method):
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 method, endpoint, "placeholder-token", payload,
@@ -175,7 +175,7 @@ def test_github_request_accepts_matching_branch_targets(endpoint, payload, metho
         def read(self, _limit):
             return b"{}"
 
-    with patch("server.urllib.request.urlopen", return_value=FakeResponse()) as urlopen:
+    with patch("server._open_github_request", return_value=FakeResponse()) as urlopen:
         assert github_request(
             method, endpoint, "placeholder-token", payload,
             target_branch="claude/feature",
@@ -185,7 +185,7 @@ def test_github_request_accepts_matching_branch_targets(endpoint, payload, metho
 
 
 def test_github_request_rejects_method_endpoint_mismatch():
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 "POST",
@@ -199,7 +199,7 @@ def test_github_request_rejects_method_endpoint_mismatch():
 
 
 def test_github_request_rejects_pull_request_base_mismatch():
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 "POST",
@@ -213,7 +213,7 @@ def test_github_request_rejects_pull_request_base_mismatch():
 
 
 def test_github_request_rejects_pull_request_from_other_owner():
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 "POST",
@@ -234,7 +234,7 @@ def test_github_request_rejects_pull_request_from_other_owner():
     "contents/%252e%252e/git/refs",
 ])
 def test_github_request_rejects_unsafe_write_endpoint_paths(endpoint):
-    with patch("server.urllib.request.urlopen") as urlopen:
+    with patch("server._open_github_request") as urlopen:
         with pytest.raises(ValueError):
             github_request(
                 "PUT", endpoint, "placeholder-token",
@@ -242,3 +242,12 @@ def test_github_request_rejects_unsafe_write_endpoint_paths(endpoint):
                 target_branch="claude/feature",
             )
         urlopen.assert_not_called()
+
+
+
+def test_github_requests_do_not_follow_redirects():
+    handler = server._NoRedirectHandler()
+    request = server.urllib.request.Request("https://api.github.com/repos/ilya174/mobilebot11")
+    assert handler.redirect_request(
+        request, None, 302, "Found", {}, "https://attacker.example/collect"
+    ) is None
