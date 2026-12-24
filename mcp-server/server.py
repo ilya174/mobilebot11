@@ -156,7 +156,12 @@ def _validate_write_target(method: str, endpoint: str,
         if method.upper() != "POST":
             raise ValueError("Pull request creation requires POST.")
         head = data.get("head")
-        actual = head.split(":", 1)[-1] if isinstance(head, str) else None
+        if isinstance(head, str) and ":" in head:
+            owner, actual = head.split(":", 1)
+            if owner != "ilya174":
+                raise ValueError("Pull request head must belong to the configured repository owner.")
+        else:
+            actual = head if isinstance(head, str) else None
         if actual != target_branch:
             raise ValueError("Pull request head does not match the declared target branch.")
         if data.get("base") != "main":
