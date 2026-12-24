@@ -70,6 +70,8 @@ class AndroidProjectRequestParserTest {
     fun recognizesConciseAndroidTemplateRequests() {
         assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android счётчик"))
         assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android заметки"))
+        assertTrue(AndroidProjectRequestParser.isAndroidProjectRequest("Android учёт"))
+        assertEquals("inventory", AndroidProjectRequestParser.createSpec("Android учёт").templateId)
     }
 
     @Test
