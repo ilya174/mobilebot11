@@ -28,12 +28,12 @@ class TaskRepository(context: Context) {
      * Converts interrupted tasks and their active checkpoint into retryable failures.
      * An artifact is never considered complete until its saved URI is independently opened.
      */
-    fun recoverInterruptedTasks(): Int {
+    fun recoverInterruptedTasks(activeWorkTaskIds: Set<String> = emptySet()): Int {
         val tasks = getAll()
         var recovered = 0
         val now = System.currentTimeMillis()
         val updated = tasks.map { task ->
-            if (task.status == TaskStatus.RUNNING) {
+            if (task.status == TaskStatus.RUNNING && task.id !in activeWorkTaskIds) {
                 recovered += 1
                 val recoveredSteps = TaskExecutionProgress.recover(task.executionSteps, now)
                 TaskStateMachine.transition(
