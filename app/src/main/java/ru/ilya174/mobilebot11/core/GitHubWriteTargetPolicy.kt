@@ -35,6 +35,13 @@ internal object GitHubWriteTargetPolicy {
         }
 
         val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
+        require(
+            !path.contains(Regex("%2[fFeE]|%5[cC]")) &&
+                !path.contains('\\\\') &&
+                path.split("/").none { it.isBlank() || it == "." || it == ".." }
+        ) {
+            "GitHub write rejected: unsafe repository API path."
+        }
         val targetBranch = when {
             path == "git/refs" -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
