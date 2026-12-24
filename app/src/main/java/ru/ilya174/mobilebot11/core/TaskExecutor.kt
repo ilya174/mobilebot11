@@ -30,6 +30,14 @@ class TaskExecutor(private val context: Context) {
             (creationKeywords.any { keyword -> text.contains(keyword) } || text.contains("файл"))
     }
 
+    fun canCreatePdf(description: String): Boolean {
+        val text = description.lowercase()
+        val pdfKeywords = listOf("pdf", "пдф")
+        val creationKeywords = listOf("создай", "создать", "сделай", "сделать", "подготовь", "напиши", "generate", "create", "write")
+        return pdfKeywords.any { keyword -> text.contains(keyword) } &&
+            (creationKeywords.any { keyword -> text.contains(keyword) } || text.contains("файл"))
+    }
+
     fun canCreateHtml(description: String): Boolean {
         val text = description.lowercase()
         return listOf("html", "сайт", "страниц", "веб", "web", "лендинг", "landing")
