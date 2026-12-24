@@ -119,7 +119,13 @@ def require_write_access() -> tuple[str, str]:
 
 
 def github_request(method: str, endpoint: str, token: str,
-                   payload: dict[str, Any] | None = None) -> Any:
+                   payload: dict[str, Any] | None = None, *,
+                   target_branch: str | None = None) -> Any:
+    """Perform a GitHub request, requiring a validated branch for every write."""
+    if method.upper() not in {"GET", "HEAD"}:
+        if target_branch is None:
+            raise ValueError("Every GitHub write must declare an allowed target branch.")
+        validate_claude_branch(target_branch)
     url = f"{GITHUB_API}/{endpoint.lstrip('/')}"
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -256,6 +262,7 @@ def create_work_branch(task_slug: str, base: str = "main") -> str:
     github_request(
         "POST", "git/refs", token,
         {"ref": f"refs/heads/{branch}", "sha": base_ref["object"]["sha"]},
+        target_branch=branch,
     )
     return f"Created branch {branch} from main."
 
@@ -296,6 +303,7 @@ def commit_file_changes(branch: str, message: str,
         blob = github_request(
             "POST", "git/blobs", token,
             {"content": content, "encoding": "utf-8"},
+            target_branch=safe_branch,
         )
         entries.append({
             "path": path, "mode": "100644", "type": "blob",
@@ -310,16 +318,19 @@ def commit_file_changes(branch: str, message: str,
     tree = github_request(
         "POST", "git/trees", token,
         {"base_tree": parent["tree"]["sha"], "tree": entries},
+        target_branch=safe_branch,
     )
     commit = github_request(
         "POST", "git/commits", token,
         {"message": message.strip(), "tree": tree["sha"], "parents": [parent_sha]},
+        target_branch=safe_branch,
     )
     github_request(
         "PATCH",
         f"git/refs/heads/{urllib.parse.quote(safe_branch, safe='/')}",
         token,
         {"sha": commit["sha"], "force": False},
+        target_branch=safe_branch,
     )
     return (
         f"Committed {len(entries)} file(s) to {safe_branch}. "
@@ -347,6 +358,7 @@ def open_pull_request(branch: str, title: str, body: str,
             "draft": bool(draft),
             "maintainer_can_modify": True,
         },
+        target_branch=safe_branch,
     )
     return f"Pull request #{result['number']}: {result['html_url']}"
 
