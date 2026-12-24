@@ -1,7 +1,6 @@
 package ru.ilya174.mobilebot11.core
 
 import org.json.JSONObject
-import java.net.URL
 
 /**
  * Fail-closed policy for every GitHub write performed by GitHubSync.
@@ -19,11 +18,12 @@ internal object GitHubWriteTargetPolicy {
     ) {
         if (method.uppercase() in setOf("GET", "HEAD")) return
 
-        val parsed = URL(url)
-        require(parsed.protocol == "https" && parsed.host.equals("api.github.com", ignoreCase = true)) {
-            "GitHub write rejected: only the GitHub API host is allowed."
+        val apiPrefix = "https://api.github.com/repos/ilya174/mobilebot11/"
+        require(url.startsWith(apiPrefix)) {
+            "GitHub write rejected: only the configured GitHub repository is allowed."
         }
-        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
+        val pathAndQuery = url.removePrefix(apiPrefix)
+        val path = pathAndQuery.substringBefore("?").removeSuffix("/")
         val targetBranch = when {
             path == "git/refs" -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
@@ -33,8 +33,6 @@ internal object GitHubWriteTargetPolicy {
             path.startsWith("contents/") -> payload.optString("branch")
             path == "pulls" -> payload.optString("head")
                 .substringAfter(":", payload.optString("head"))
-            path == "git/blobs" || path == "git/trees" || path == "git/commits" ->
-                payload.optString("_validatedTargetBranch").takeIf { it.isNotBlank() }
             else -> null
         }
 
