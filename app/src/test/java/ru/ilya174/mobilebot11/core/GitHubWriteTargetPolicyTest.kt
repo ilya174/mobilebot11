@@ -75,3 +75,48 @@ class GitHubWriteTargetPolicyTest {
         )
     }
 }
+
+
+    @Test fun validatesBranchFromPatchRefEndpoint() {
+        GitHubWriteTargetPolicy.requireAllowed(
+            "PATCH",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/agent/artifact-task-1",
+            JSONObject().put("sha", "abc")
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsPatchRefEndpointTargetingMain() {
+        GitHubWriteTargetPolicy.requireAllowed(
+            "PATCH",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/main",
+            JSONObject().put("sha", "abc")
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsRefPayloadBranchMismatch() {
+        GitHubWriteTargetPolicy.requireAllowed(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
+            JSONObject().put("ref", "refs/heads/main")
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsContentsBranchMismatch() {
+        GitHubWriteTargetPolicy.requireAllowed(
+            "PUT",
+            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts/task.html",
+            JSONObject().put("branch", "main")
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsPullRequestHeadMismatch() {
+        GitHubWriteTargetPolicy.requireAllowed(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/pulls",
+            JSONObject().put("head", "main").put("base", "main")
+        )
+    }
