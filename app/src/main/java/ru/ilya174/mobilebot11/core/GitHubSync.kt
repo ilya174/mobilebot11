@@ -418,8 +418,14 @@ class GitHubSync(private val context: Context) {
 
     private fun openConnection(url: String, token: String, method: String): HttpURLConnection {
         val parsed = URL(url)
-        require(parsed.protocol == "https" && parsed.host.equals(API_HOST, ignoreCase = true)) {
-            "Разрешены только HTTPS-запросы к GitHub API"
+        require(
+            parsed.protocol == "https" &&
+                parsed.host.equals(API_HOST, ignoreCase = true) &&
+                parsed.port in setOf(-1, 443) &&
+                parsed.userInfo == null &&
+                parsed.ref == null
+        ) {
+            "Разрешены только канонические HTTPS-запросы к GitHub API"
         }
         return (parsed.openConnection() as HttpURLConnection).apply {
             requestMethod = method
