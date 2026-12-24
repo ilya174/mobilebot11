@@ -135,3 +135,52 @@ def test_github_request_allows_a_valid_claude_branch():
             target_branch="claude/security-fix",
         ) == {}
         urlopen.assert_called_once()
+
+
+
+@pytest.mark.parametrize(
+    "endpoint,payload",
+    [
+        ("git/refs", {"ref": "refs/heads/main", "sha": "abc"}),
+        ("git/refs/heads/main", {"sha": "abc"}),
+        ("contents/README.md", {"branch": "main", "content": "x"}),
+        ("pulls", {"head": "owner:main", "base": "main"}),
+    ],
+)
+def test_github_request_rejects_endpoint_or_payload_branch_mismatch(endpoint, payload):
+    with patch("server.urllib.request.urlopen") as urlopen:
+        with pytest.raises(ValueError):
+            github_request(
+                "PATCH" if endpoint.startswith("git/refs/heads/") else "POST",
+                endpoint,
+                "placeholder-token",
+                payload,
+                target_branch="claude/feature",
+            )
+        urlopen.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "endpoint,payload,method",
+    [
+        ("git/refs", {"ref": "refs/heads/claude/feature", "sha": "abc"}, "POST"),
+        ("git/refs/heads/claude/feature", {"sha": "abc"}, "PATCH"),
+        ("contents/README.md", {"branch": "claude/feature"}, "PUT"),
+        ("pulls", {"head": "owner:claude/feature", "base": "main"}, "POST"),
+    ],
+)
+def test_github_request_accepts_matching_branch_targets(endpoint, payload, method):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self, _limit):
+            return b"{}"
+
+    with patch("server.urllib.request.urlopen", return_value=FakeResponse()) as urlopen:
+        assert github_request(
+            method, endpoint, "placeholder-token", payload,
+            target_branch="claude/feature",
+        ) == {}
+        urlopen.assert_called_once()
