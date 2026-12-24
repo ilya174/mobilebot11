@@ -163,7 +163,7 @@ def test_github_request_rejects_endpoint_or_payload_branch_mismatch(endpoint, pa
         ("git/refs", {"ref": "refs/heads/claude/feature", "sha": "abc"}, "POST"),
         ("git/refs/heads/claude/feature", {"sha": "abc"}, "PATCH"),
         ("contents/README.md", {"branch": "claude/feature"}, "PUT"),
-        ("pulls", {"head": "owner:claude/feature", "base": "main"}, "POST"),
+        ("pulls", {"head": "ilya174:claude/feature", "base": "main"}, "POST"),
     ],
 )
 def test_github_request_accepts_matching_branch_targets(endpoint, payload, method):
@@ -205,7 +205,7 @@ def test_github_request_rejects_pull_request_base_mismatch():
                 "POST",
                 "pulls",
                 "placeholder-token",
-                {"head": "owner:claude/feature", "base": "develop"},
+                {"head": "ilya174:claude/feature", "base": "develop"},
                 target_branch="claude/feature",
             )
         urlopen.assert_not_called()
