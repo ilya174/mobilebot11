@@ -10,7 +10,7 @@ object AndroidProjectRequestParser {
     private val projectTerms = listOf("проект", "прилож", "каркас", "шаблон", "apk", "project", "app", "scaffold", "template", "счетчик", "счётчик", "замет", "список задач", "список дел", "задачник", "counter", "notes", "todo", "калькулятор", "calculator", "склад", "учет", "инвентар", "товар", "остатк", "inventory", "stock")
 
     fun isAndroidProjectRequest(description: String): Boolean {
-        val normalized = description.lowercase()
+        val normalized = description.lowercase().replace('ё', 'е')
         return androidTerms.any { term -> normalized.contains(term) } &&
             projectTerms.any { term -> normalized.contains(term) }
     }
