@@ -1,13 +1,15 @@
 package ru.ilya174.mobilebot11.core
 
 import org.json.JSONObject
+import java.net.URL
 
 /**
  * Fail-closed policy for every GitHub write performed by GitHubSync.
- * Only isolated branches under the agent namespace may be written; main is review-only.
+ * Writes are restricted to isolated agent branches; main is review-only.
  */
 internal object GitHubWriteTargetPolicy {
     private const val DEFAULT_BRANCH = "main"
+    private const val API_PREFIX = "https://api.github.com/repos/ilya174/mobilebot11/"
     private val allowedBranch = Regex("agent/[A-Za-z0-9][A-Za-z0-9._/-]*")
 
     fun requireAllowed(
@@ -18,12 +20,21 @@ internal object GitHubWriteTargetPolicy {
     ) {
         if (method.uppercase() in setOf("GET", "HEAD")) return
 
-        val apiPrefix = "https://api.github.com/repos/ilya174/mobilebot11/"
-        require(url.startsWith(apiPrefix)) {
+        val parsed = URL(url)
+        require(
+            parsed.protocol == "https" &&
+                parsed.host.equals("api.github.com", ignoreCase = true) &&
+                parsed.port in setOf(-1, 443) &&
+                parsed.userInfo == null &&
+                parsed.ref == null
+        ) {
+            "GitHub write rejected: only the canonical HTTPS GitHub API endpoint is allowed."
+        }
+        require(url.startsWith(API_PREFIX)) {
             "GitHub write rejected: only the configured GitHub repository is allowed."
         }
-        val pathAndQuery = url.removePrefix(apiPrefix)
-        val path = pathAndQuery.substringBefore("?").removeSuffix("/")
+
+        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
         val targetBranch = when {
             path == "git/refs" -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
@@ -35,10 +46,34 @@ internal object GitHubWriteTargetPolicy {
                 .substringAfter(":", payload.optString("head"))
             else -> null
         }
+        val baseBranch = if (path == "pulls") payload.optString("base") else null
 
-        require(isAllowedTargetBranch(targetBranch, defaultBranch)) {
-            "GitHub write rejected: an explicit non-default agent branch is required."
+        require(isAllowedWriteTarget(method, path, targetBranch, baseBranch, defaultBranch)) {
+            "GitHub write rejected: method, endpoint, head, and base must match an isolated agent branch."
         }
+    }
+
+    internal fun isAllowedWriteTarget(
+        method: String,
+        path: String,
+        targetBranch: String?,
+        baseBranch: String? = null,
+        defaultBranch: String = DEFAULT_BRANCH
+    ): Boolean {
+        val expectedMethod = when {
+            path == "git/refs" -> "POST"
+            path.startsWith("git/refs/heads/") -> "PATCH"
+            path.startsWith("contents/") -> "PUT"
+            path == "pulls" -> "POST"
+            else -> return false
+        }
+        if (method.uppercase() != expectedMethod) return false
+        if (!isAllowedTargetBranch(targetBranch, defaultBranch)) return false
+        if (path.startsWith("git/refs/heads/") &&
+            path.removePrefix("git/refs/heads/") != targetBranch
+        ) return false
+        if (path == "pulls" && baseBranch != defaultBranch) return false
+        return true
     }
 
     internal fun isAllowedTargetBranch(
