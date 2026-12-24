@@ -39,6 +39,7 @@ import ru.ilya174.mobilebot11.core.AndroidBuildRequestStore
 import ru.ilya174.mobilebot11.core.TaskWorkScheduler
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var taskInput: EditText
@@ -75,6 +76,31 @@ class MainActivity : Activity() {
         WorkManager.getInstance(this)
             .getWorkInfosByTagLiveData(TaskWorkScheduler.ALL_TASKS_TAG)
             .observe(this) { renderTasks() }
+        recoverTasksWithoutScheduledWork()
+    }
+
+    private fun recoverTasksWithoutScheduledWork() {
+        executor.execute {
+            val activeWorkIds = repository.getAll()
+                .filter { it.status == TaskStatus.RUNNING }
+                .mapNotNull { task ->
+                    val hasActiveWork = runCatching {
+                        WorkManager.getInstance(applicationContext)
+                            .getWorkInfosForUniqueWork(TaskWorkScheduler.uniqueName(task.id))
+                            .get(10, TimeUnit.SECONDS)
+                            .any { !it.state.isFinished }
+                    }.getOrElse { true }
+                    if (hasActiveWork) task.id else null
+                }.toSet()
+            val recovered = repository.recoverInterruptedTasks(activeWorkIds)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (recovered > 0) {
+                    statusText.text = "Восстановлено прерванных задач без фонового задания: $recovered. Их можно повторить."
+                }
+                renderTasks()
+            }
+        }
     }
 
     override fun onDestroy() {
