@@ -5,7 +5,9 @@ from server import (
     validate_doc_path,
     validate_repo_path,
     require_write_access,
+    github_request,
 )
+from unittest.mock import patch
 
 
 @pytest.mark.parametrize(
@@ -92,3 +94,44 @@ def test_write_access_requires_api_key(monkeypatch):
     monkeypatch.delenv("MCP_API_KEY", raising=False)
     with pytest.raises(PermissionError):
         require_write_access()
+
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize(
+    "branch",
+    [None, "", "main", "feature/work", "claude/../main", "claude//invalid"],
+)
+def test_github_request_rejects_unsafe_write_targets_before_network(method, branch):
+    with patch("server.urllib.request.urlopen") as urlopen:
+        with pytest.raises(ValueError):
+            github_request(
+                method,
+                "git/refs",
+                "placeholder-token",
+                {},
+                target_branch=branch,
+            )
+        urlopen.assert_not_called()
+
+
+def test_github_request_allows_a_valid_claude_branch():
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return b"{}"
+
+    with patch("server.urllib.request.urlopen", return_value=FakeResponse()) as urlopen:
+        assert github_request(
+            "POST",
+            "git/blobs",
+            "placeholder-token",
+            {"content": "safe"},
+            target_branch="claude/security-fix",
+        ) == {}
+        urlopen.assert_called_once()
