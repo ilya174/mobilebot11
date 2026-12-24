@@ -13,6 +13,7 @@
 - Разрешено менять Kotlin production code, Kotlin/Python tests и `.github/workflows/**`.
 - Не менять документацию, `README.md`, `ai-workspace/**`, кроме этого задания; не переписывать архитектурные решения.
 - Не менять файлы, которые одновременно редактирует другой исполнитель. Перед началом проверить открытые PR и список изменённых файлов; при пересечении остановиться и сообщить.
+- На момент выдачи задания PR #27 уже изменяет следующие файлы; не редактировать их, пока PR #27 открыт: `app/src/main/java/ru/ilya174/mobilebot11/core/AndroidProjectRequestParser.kt`, `app/src/main/java/ru/ilya174/mobilebot11/core/AndroidProjectTemplateGenerator.kt`, `app/src/test/java/ru/ilya174/mobilebot11/core/AndroidProjectRequestParserTest.kt`, `app/src/test/java/ru/ilya174/mobilebot11/core/AndroidProjectTemplateGeneratorTest.kt`.
 - Работать в отдельной рабочей ветке и открыть PR в `main`. Не менять `main`, не сливать PR.
 - Не добавлять секреты, не запрашивать токены и не менять настройки репозитория.
 
