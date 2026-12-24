@@ -42,8 +42,10 @@ internal object GitHubWriteTargetPolicy {
             path.startsWith("git/refs/heads/") ->
                 path.removePrefix("git/refs/heads/")
             path.startsWith("contents/") -> payload.optString("branch")
-            path == "pulls" -> payload.optString("head")
-                .substringAfter(":", payload.optString("head"))
+            path == "pulls" -> payload.optString("head").let { head ->
+                if (head.contains(":") && head.substringBefore(":") != "ilya174") null
+                else head.substringAfter(":", head)
+            }
             else -> null
         }
         val baseBranch = if (path == "pulls") payload.optString("base") else null
