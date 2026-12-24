@@ -612,7 +612,7 @@ object AndroidProjectTemplateGenerator {
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
-        .replace("'", "\\'")
+        .replace("\u0027", "&apos;")
 
     private fun kotlinString(value: String): String = value
         .replace("\\", "\\\\")
