@@ -14,6 +14,7 @@ object TaskWorkScheduler {
         require(taskId.isNotBlank()) { "Не указан идентификатор задачи" }
         val request = OneTimeWorkRequestBuilder<TaskExecutionWorker>()
             .setInputData(workDataOf(TaskExecutionWorker.KEY_TASK_ID to taskId))
+            .addTag(ALL_TASKS_TAG)
             .addTag(tag(taskId))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
@@ -24,6 +25,8 @@ object TaskWorkScheduler {
             request
         )
     }
+
+    const val ALL_TASKS_TAG = "mobilebot11-all-tasks"
 
     fun uniqueName(taskId: String): String = "mobilebot11-task-$taskId"
 
