@@ -297,12 +297,12 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = generated.fold(
-                    onSuccess = {
-                        "Android-проект «${it.projectName}»: ${it.fileCount} файлов. ZIP сохранён в Downloads/MobileBot11. $plannerStatus"
-                    },
-                    onFailure = { "Не удалось создать Android-проект: ${finished.error}" }
-                )
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
+                    val project = generated.getOrNull()
+                    "Android-проект «${project?.projectName}»: ${project?.fileCount ?: 0} файлов. ZIP сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
+                } else {
+                    "Не удалось завершить Android-проект: ${finished.error}"
+                }
                 renderTasks()
             }
         }
@@ -324,14 +324,14 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (artifact.isSuccess) {
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
                     val projectStatus = generatedProject.getOrNull()?.let { project ->
                         "Создано файлов: ${project.files.size}. ${project.summary}"
                     } ?: "Проект создан."
-                    "ZIP-архив веб-проекта сохранён в Downloads/MobileBot11. $projectStatus $plannerStatus" +
+                    "ZIP-архив веб-проекта сохранён и проверен в Downloads/MobileBot11. $projectStatus $plannerStatus" +
                         if (referenceRepositories.isNotEmpty()) " Использованы справочные README: ${referenceRepositories.joinToString()}" else ""
                 } else {
-                    "Не удалось сохранить файл: ${finished.error}"
+                    "Не удалось завершить веб-проект: ${finished.error}"
                 }
                 renderTasks()
             }
@@ -350,10 +350,11 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = artifact.fold(
-                    onSuccess = { "Документ Word сохранён в Downloads/MobileBot11. $plannerStatus" },
-                    onFailure = { "Не удалось создать DOCX: ${finished.error}" }
-                )
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
+                    "Документ Word сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
+                } else {
+                    "Не удалось завершить DOCX: ${finished.error}"
+                }
                 renderTasks()
             }
         }
@@ -371,10 +372,11 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = artifact.fold(
-                    onSuccess = { "PDF-документ сохранён в Downloads/MobileBot11. $plannerStatus" },
-                    onFailure = { "Не удалось создать PDF: ${finished.error}" }
-                )
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
+                    "PDF-документ сохранён и проверен в Downloads/MobileBot11. $plannerStatus"
+                } else {
+                    "Не удалось завершить PDF: ${finished.error}"
+                }
                 renderTasks()
             }
         }
@@ -392,10 +394,11 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = artifact.fold(
-                    onSuccess = { "Таблица Excel сохранена в Downloads/MobileBot11. $plannerStatus" },
-                    onFailure = { "Не удалось создать XLSX: ${finished.error}" }
-                )
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
+                    "Таблица Excel сохранена и проверена в Downloads/MobileBot11. $plannerStatus"
+                } else {
+                    "Не удалось завершить XLSX: ${finished.error}"
+                }
                 renderTasks()
             }
         }
@@ -481,8 +484,8 @@ class MainActivity : Activity() {
             repository.update(finished)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = if (artifact.isSuccess) {
-                    if (isPdf) "PDF-документ повторно создан и сохранён в Downloads/MobileBot11." else "Повторная генерация завершена. Артефакт сохранён в Downloads/MobileBot11."
+                statusText.text = if (finished.status == TaskStatus.COMPLETED) {
+                    if (isPdf) "PDF-документ повторно создан, сохранён и проверен в Downloads/MobileBot11." else "Повторная генерация завершена, файл сохранён и проверен в Downloads/MobileBot11."
                 } else {
                     "Повторная генерация не удалась: ${finished.error}"
                 }
@@ -834,7 +837,7 @@ class MainActivity : Activity() {
                 setTextColor(Color.rgb(22, 145, 132)); setPadding(0, dp(6), 0, dp(8))
             })
             card.addView(TextView(this).apply {
-                text = "Попыток: ${task.attemptCount + if (task.status == TaskStatus.RUNNING) 1 else 0}"
+                text = "Повторных запусков: ${task.attemptCount}"
                 textSize = 11f; setTextColor(Color.rgb(91, 107, 125))
             })
             val progressText = task.executionSteps.joinToString("\n") { step ->
