@@ -118,14 +118,56 @@ def require_write_access() -> tuple[str, str]:
     return token, api_key
 
 
+def _validate_write_target(endpoint: str, payload: dict[str, Any] | None,
+                           target_branch: str) -> None:
+    """Bind the declared branch to the branch actually addressed by the API request."""
+    validate_claude_branch(target_branch)
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme or parsed.netloc or parsed.fragment:
+        raise ValueError("GitHub write endpoint must be a relative API path.")
+    path = urllib.parse.unquote(parsed.path).lstrip("/")
+    data = payload or {}
+
+    if path == "git/refs":
+        actual = data.get("ref")
+        expected = f"refs/heads/{target_branch}"
+        if actual != expected:
+            raise ValueError("Git ref payload does not match the declared target branch.")
+        return
+
+    if path.startswith("git/refs/heads/"):
+        actual = path.removeprefix("git/refs/heads/")
+        if actual != target_branch:
+            raise ValueError("Git ref endpoint does not match the declared target branch.")
+        return
+
+    if path.startswith("contents/"):
+        if data.get("branch") != target_branch:
+            raise ValueError("Contents payload does not match the declared target branch.")
+        return
+
+    if path == "pulls":
+        head = data.get("head")
+        actual = head.split(":", 1)[-1] if isinstance(head, str) else None
+        if actual != target_branch:
+            raise ValueError("Pull request head does not match the declared target branch.")
+        return
+
+    # Git blobs, trees, and commits are branch-neutral intermediate objects.
+    if path in {"git/blobs", "git/trees", "git/commits"}:
+        return
+
+    raise ValueError("GitHub write endpoint is not allowed.")
+
+
 def github_request(method: str, endpoint: str, token: str,
                    payload: dict[str, Any] | None = None, *,
                    target_branch: str | None = None) -> Any:
-    """Perform a GitHub request, requiring a validated branch for every write."""
+    """Perform a GitHub request, requiring the actual write target to match."""
     if method.upper() not in {"GET", "HEAD"}:
         if target_branch is None:
             raise ValueError("Every GitHub write must declare an allowed target branch.")
-        validate_claude_branch(target_branch)
+        _validate_write_target(endpoint, payload, target_branch)
     url = f"{GITHUB_API}/{endpoint.lstrip('/')}"
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
