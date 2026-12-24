@@ -394,7 +394,7 @@ object AndroidProjectTemplateGenerator {
                         setOnClickListener {
                             val name = nameInput.text.toString().trim()
                             val quantity = quantityInput.text.toString().toIntOrNull()
-                            if (name.isNotEmpty() && name.length <= 80 && quantity != null && quantity in 1..99999) {
+                            if (name.isNotEmpty() && name.length <= 80 && name.none { it.isISOControl() } && quantity != null && quantity in 1..99999) {
                                 val existing = stock.indexOfFirst { it.name.equals(name, ignoreCase = true) }
                                 if (existing >= 0) {
                                     val old = stock[existing]
@@ -407,7 +407,7 @@ object AndroidProjectTemplateGenerator {
                                 quantityInput.setText("1")
                                 renderItems()
                             } else {
-                                nameInput.error = if (name.isEmpty()) "Введите название" else null
+                                nameInput.error = when { name.isEmpty() -> "Введите название"; name.length > 80 -> "Не более 80 символов"; name.any { it.isISOControl() } -> "Недопустимые управляющие символы"; else -> null }
                                 quantityInput.error = if (quantity == null || quantity !in 1..99999) "Введите количество от 1 до 99999" else null
                             }
                         }
@@ -592,9 +592,7 @@ object AndroidProjectTemplateGenerator {
         """.trimIndent() + "\n"
     }
 
-    private val SUPPORTED_TEMPLATES = setOf("starter", "counter", "notes", "todo")
-
-    private fun validateGeneratedFiles(files: List<AndroidProjectFile>) {
+        private fun validateGeneratedFiles(files: List<AndroidProjectFile>) {
         require(files.size == EXPECTED_FILE_COUNT) { "Шаблон содержит неожиданное число файлов" }
         require(files.map { it.path }.distinct().size == files.size) { "В шаблоне есть повторяющиеся пути" }
         files.forEach { file ->
