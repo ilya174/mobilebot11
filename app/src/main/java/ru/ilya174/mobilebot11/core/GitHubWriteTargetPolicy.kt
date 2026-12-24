@@ -5,7 +5,7 @@ import java.net.URL
 
 /**
  * Fail-closed policy for every GitHub write performed by GitHubSync.
- * Only isolated agent/* branches may be written; main is review-only.
+ * Only isolated agent branches may be written; main is review-only.
  */
 internal object GitHubWriteTargetPolicy {
     private const val DEFAULT_BRANCH = "main"
