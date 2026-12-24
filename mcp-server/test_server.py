@@ -212,3 +212,17 @@ def test_github_request_rejects_pull_request_base_mismatch():
                 target_branch="claude/feature",
             )
         urlopen.assert_not_called()
+
+
+
+def test_github_request_rejects_pull_request_from_other_owner():
+    with patch("server.urllib.request.urlopen") as urlopen:
+        with pytest.raises(ValueError):
+            github_request(
+                "POST",
+                "pulls",
+                "placeholder-token",
+                {"head": "attacker:claude/feature", "base": "main"},
+                target_branch="claude/feature",
+            )
+        urlopen.assert_not_called()
