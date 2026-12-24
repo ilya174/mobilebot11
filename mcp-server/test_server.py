@@ -139,22 +139,19 @@ def test_github_request_allows_a_valid_claude_branch():
 
 
 @pytest.mark.parametrize(
-    "endpoint,payload",
+    "endpoint,payload,method",
     [
-        ("git/refs", {"ref": "refs/heads/main", "sha": "abc"}),
-        ("git/refs/heads/main", {"sha": "abc"}),
-        ("contents/README.md", {"branch": "main", "content": "x"}),
-        ("pulls", {"head": "owner:main", "base": "main"}),
+        ("git/refs", {"ref": "refs/heads/main", "sha": "abc"}, "POST"),
+        ("git/refs/heads/main", {"sha": "abc"}, "PATCH"),
+        ("contents/README.md", {"branch": "main", "content": "x"}, "PUT"),
+        ("pulls", {"head": "owner:main", "base": "main"}, "POST"),
     ],
 )
-def test_github_request_rejects_endpoint_or_payload_branch_mismatch(endpoint, payload):
+def test_github_request_rejects_endpoint_or_payload_branch_mismatch(endpoint, payload, method):
     with patch("server.urllib.request.urlopen") as urlopen:
         with pytest.raises(ValueError):
             github_request(
-                "PATCH" if endpoint.startswith("git/refs/heads/") else "POST",
-                endpoint,
-                "placeholder-token",
-                payload,
+                method, endpoint, "placeholder-token", payload,
                 target_branch="claude/feature",
             )
         urlopen.assert_not_called()
@@ -223,6 +220,24 @@ def test_github_request_rejects_pull_request_from_other_owner():
                 "pulls",
                 "placeholder-token",
                 {"head": "attacker:claude/feature", "base": "main"},
+                target_branch="claude/feature",
+            )
+        urlopen.assert_not_called()
+
+
+
+@pytest.mark.parametrize("endpoint", [
+    "contents/../git/refs",
+    "contents/%2e%2e/git/refs",
+    "contents//README.md",
+    "contents/%5c..%5csecret",
+])
+def test_github_request_rejects_unsafe_write_endpoint_paths(endpoint):
+    with patch("server.urllib.request.urlopen") as urlopen:
+        with pytest.raises(ValueError):
+            github_request(
+                "PUT", endpoint, "placeholder-token",
+                {"branch": "claude/feature"},
                 target_branch="claude/feature",
             )
         urlopen.assert_not_called()
