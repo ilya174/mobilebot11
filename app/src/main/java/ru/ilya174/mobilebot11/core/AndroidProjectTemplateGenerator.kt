@@ -464,7 +464,7 @@ object AndroidProjectTemplateGenerator {
                     itemsView.removeAllViews()
                     if (loadError) {
                         itemsView.addView(TextView(this).apply {
-                            text = "Не удалось прочитать сохранённые данные. Исходная запись сохранена для восстановления."
+                            text = "Не удалось прочитать сохранённые данные. Исходная запись сохранена в резервной копии."
                             textSize = 14f
                             setPadding(8, 12, 8, 12)
                         })
