@@ -122,7 +122,8 @@ ChatGPT и/или Claude изучают diff и результаты незав�
 - `../docs/FILE_CATALOG.md`
 - `../docs/TASK_EXECUTION.md`
 - `CLAUDE_ONBOARDING.md`
+- `FIRST_TASK.md`
+- `COPILOT_TASK_MB_AUDIT_CODE.md`
 - `IMPROVEMENTS.md`
-- `CLAUDE_ONBOARDING.md`
 
 Если ссылка на документ отсутствует в текущей ветке, участник должен отметить это как проблему, а не придумывать содержимое.
