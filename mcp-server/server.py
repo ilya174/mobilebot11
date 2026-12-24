@@ -159,6 +159,8 @@ def _validate_write_target(method: str, endpoint: str,
         actual = head.split(":", 1)[-1] if isinstance(head, str) else None
         if actual != target_branch:
             raise ValueError("Pull request head does not match the declared target branch.")
+        if data.get("base") != "main":
+            raise ValueError("Pull requests must target the protected main branch.")
         return
 
     # Git blobs, trees, and commits are branch-neutral intermediate objects.
