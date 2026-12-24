@@ -6,6 +6,7 @@
 - [ARCHITECTURE.md](ARCHITECTURE.md) — обзор компонентов и потоков.
 - [PROJECT_BLUEPRINT.md](PROJECT_BLUEPRINT.md) — целевой сценарий, границы автономности и критерии готовности.
 - [DECISIONS.md](DECISIONS.md) — журнал архитектурных решений.
+- [CONTINUOUS_AGENT_LOOP.md](CONTINUOUS_AGENT_LOOP.md) — событийный цикл, который автоматически запускает следующую задачу после завершения предыдущей.
 - [ROADMAP.md](ROADMAP.md) — этапы разработки.
 - [FILE_CATALOG.md](FILE_CATALOG.md) — текущая структура и целевая карта пакетов.
 
