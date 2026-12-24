@@ -1,6 +1,5 @@
 package ru.ilya174.mobilebot11.core
 
-import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,98 +24,78 @@ class GitHubWriteTargetPolicyTest {
         assertFalse(GitHubWriteTargetPolicy.isAllowedTargetBranch("agent/task/"))
     }
 
-    @Test fun validatesBranchFromCreateRefPayload() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "POST",
-            "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
-            JSONObject().put("ref", "refs/heads/agent/artifact-task-1")
-        )
+    @Test fun acceptsMatchingCreateRefTarget() {
+        assertTrue(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "git/refs", "agent/artifact-task-1"
+        ))
     }
 
-    @Test fun validatesBranchFromContentsPayload() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PUT",
-            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts/task.html",
-            JSONObject().put("branch", "agent/artifact-task-1")
-        )
+    @Test fun rejectsCreateRefMethodMismatch() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PATCH", "git/refs", "agent/artifact-task-1"
+        ))
     }
 
-    @Test fun validatesPullRequestHeadNotMainBase() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "POST",
-            "https://api.github.com/repos/ilya174/mobilebot11/pulls",
-            JSONObject().put("head", "agent/artifact-task-1").put("base", "main")
-        )
+    @Test fun acceptsMatchingPatchRefEndpoint() {
+        assertTrue(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PATCH", "git/refs/heads/agent/artifact-task-1", "agent/artifact-task-1"
+        ))
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsWriteWithoutExplicitBranch() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PUT",
-            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts/task.html",
-            JSONObject()
-        )
+    @Test fun rejectsPatchRefEndpointTargetingMain() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PATCH", "git/refs/heads/main", "agent/artifact-task-1"
+        ))
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsMainAsWriteTarget() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PUT",
-            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts/task.html",
-            JSONObject().put("branch", "main")
-        )
+    @Test fun rejectsPatchRefEndpointBranchMismatch() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PATCH", "git/refs/heads/main", "main"
+        ))
     }
 
-    @Test fun readRequestsDoNotNeedWriteTargets() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "GET",
-            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts",
-            JSONObject()
-        )
+    @Test fun acceptsContentsWriteOnlyOnAgentBranch() {
+        assertTrue(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PUT", "contents/artifacts/task.html", "agent/artifact-task-1"
+        ))
+    }
+
+    @Test fun rejectsContentsWriteToMain() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "PUT", "contents/artifacts/task.html", "main"
+        ))
+    }
+
+    @Test fun rejectsContentsMethodMismatch() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "contents/artifacts/task.html", "agent/artifact-task-1"
+        ))
+    }
+
+    @Test fun acceptsPullRequestFromAgentIntoMain() {
+        assertTrue(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "pulls", "agent/artifact-task-1", "main"
+        ))
+    }
+
+    @Test fun rejectsPullRequestHeadMismatch() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "pulls", "main", "main"
+        ))
+    }
+
+    @Test fun rejectsPullRequestBaseOtherThanMain() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "pulls", "agent/artifact-task-1", "develop"
+        ))
+    }
+
+    @Test fun rejectsUnknownWriteEndpoints() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "DELETE", "git/refs/heads/agent/artifact-task-1", "agent/artifact-task-1"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedWriteTarget(
+            "POST", "issues", "agent/artifact-task-1"
+        ))
     }
 }
-
-
-    @Test fun validatesBranchFromPatchRefEndpoint() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PATCH",
-            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/agent/artifact-task-1",
-            JSONObject().put("sha", "abc")
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsPatchRefEndpointTargetingMain() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PATCH",
-            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/main",
-            JSONObject().put("sha", "abc")
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsRefPayloadBranchMismatch() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "POST",
-            "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
-            JSONObject().put("ref", "refs/heads/main")
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsContentsBranchMismatch() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "PUT",
-            "https://api.github.com/repos/ilya174/mobilebot11/contents/artifacts/task.html",
-            JSONObject().put("branch", "main")
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsPullRequestHeadMismatch() {
-        GitHubWriteTargetPolicy.requireAllowed(
-            "POST",
-            "https://api.github.com/repos/ilya174/mobilebot11/pulls",
-            JSONObject().put("head", "main").put("base", "main")
-        )
-    }
