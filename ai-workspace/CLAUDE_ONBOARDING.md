@@ -44,6 +44,10 @@ Claude не является владельцем проекта и не мож�
    - `docs/AGENT_PROTOCOL.md`;
    - `docs/TEST_STRATEGY.md`;
    - `docs/CURRENT_AUDIT.md`;
+   - `docs/ROADMAP.md`;
+   - `docs/DECISIONS.md`;
+   - `docs/FILE_CATALOG.md`;
+   - `docs/TASK_EXECUTION.md`;
    - корневой `README.md` и относящиеся к задаче исходники.
 2. Проверять фактическую текущую ветку и состояние файлов. Не полагаться на старые сообщения, память или предположения.
 3. Не считать описание, интерфейс, заглушку или TODO реализованной функцией.
