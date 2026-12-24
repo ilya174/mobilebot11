@@ -5,13 +5,14 @@
 - app/src/main/java/ru/ilya174/mobilebot11/ — Kotlin-код.
 - app/src/main/res/ — Android-ресурсы.
 - docs/ — архитектура, протоколы, решения и инструкции.
+- ai-workspace/ — общий протокол ИИ-команды, задания, onboarding и журнал улучшений.
 - .github/workflows/ — автоматические проверки.
 - artifacts/ — только проверенные файлы, которые пользователь решил опубликовать. Не хранить секреты и временные данные.
 
 ## Целевая карта Kotlin-пакетов
 - app/ — Application и composition root.
 - presentation/ — UI, state holders, навигация.
-- domain/model/ — AgentTask, AgentStep, Artifact, Permission.
+- domain/model/ — AgentTask, AgentStep, Artifact, Permission, Approval, AuditEvent.
 - domain/usecase/ — CreateTask, ApprovePlan, RunTask, CancelTask.
 - domain/policy/ — PolicyEngine, RiskLevel, PermissionDecision.
 - agent/core/ — AgentOrchestrator, TaskRunner.
