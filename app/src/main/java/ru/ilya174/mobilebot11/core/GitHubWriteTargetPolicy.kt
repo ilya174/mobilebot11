@@ -36,7 +36,7 @@ internal object GitHubWriteTargetPolicy {
 
         val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
         require(
-            !path.contains(Regex("%2[fFeE]|%5[cC]")) &&
+            !path.contains('%') &&
                 !path.contains(92.toChar()) &&
                 path.split("/").none { it.isBlank() || it == "." || it == ".." }
         ) {
