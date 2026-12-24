@@ -852,7 +852,7 @@ class MainActivity : Activity() {
                     setTextColor(Color.rgb(180, 55, 55)); setPadding(0, dp(8), 0, 0)
                 })
             }
-            if (task.status == TaskStatus.FAILED && (AndroidProjectRequestParser.isAndroidProjectRequest(task.description) || taskExecutor.canCreateHtml(task.description) || taskExecutor.canCreateDocx(task.description) || taskExecutor.canCreateXlsx(task.description))) {
+            if (task.status == TaskStatus.FAILED && (AndroidProjectRequestParser.isAndroidProjectRequest(task.description) || taskExecutor.canCreatePdf(task.description) || taskExecutor.canCreateHtml(task.description) || taskExecutor.canCreateDocx(task.description) || taskExecutor.canCreateXlsx(task.description))) {
                 card.addView(Button(this).apply {
                     text = "Повторить генерацию"
                     setOnClickListener { retryTask(task) }
