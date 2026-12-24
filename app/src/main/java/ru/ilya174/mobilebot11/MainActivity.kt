@@ -15,6 +15,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.lifecycle.Observer
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
 import ru.ilya174.mobilebot11.core.GitHubSync
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var projectFilesContainer: LinearLayout
     private lateinit var githubRepoQueryInput: EditText
     private lateinit var githubRepoResultsContainer: LinearLayout
+    private var workInfoObserver: Observer<List<WorkInfo>>? = null
     private val githubTokenStore by lazy { GitHubTokenStore(this) }
     private lateinit var repository: TaskRepository
     private val planner = TaskPlanner()
@@ -73,9 +76,11 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
         renderTasks()
+        val observer = Observer<List<WorkInfo>> { renderTasks() }
+        workInfoObserver = observer
         WorkManager.getInstance(this)
             .getWorkInfosByTagLiveData(TaskWorkScheduler.ALL_TASKS_TAG)
-            .observe(this) { renderTasks() }
+            .observeForever(observer)
         recoverTasksWithoutScheduledWork()
     }
 
@@ -104,6 +109,12 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        workInfoObserver?.let { observer ->
+            WorkManager.getInstance(applicationContext)
+                .getWorkInfosByTagLiveData(TaskWorkScheduler.ALL_TASKS_TAG)
+                .removeObserver(observer)
+        }
+        workInfoObserver = null
         executor.shutdownNow()
         super.onDestroy()
     }
