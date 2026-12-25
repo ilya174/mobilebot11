@@ -29,25 +29,75 @@ class TaskExecutionWorker(
         }
 
         return try {
-            // A RUNNING checkpoint means the OS stopped a previous worker attempt.
-            // Reset it before safely repeating the idempotent artifact-generation flow.
             val current = repository.get(taskId) ?: return Result.failure()
-            val prepared = if (current.executionSteps.any { it.status != ExecutionStepStatus.PENDING }) {
-                repository.prepareRetry(taskId)
-            } else {
-                current
-            }
-            repository.startStep(taskId, 0)
+            val savedArtifact = current.artifactUri?.takeIf(::isReadable)
 
-            val description = prepared.description
-            val artifactUri = createArtifact(description)
-            completeAndVerify(repository, taskId, artifactUri)
+            if (savedArtifact != null) {
+                // The artifact URI was committed before verification. Resume at verification
+                // instead of generating a duplicate file after process death.
+                repository.prepareArtifactVerification(taskId)
+                verifyArtifact(savedArtifact)
+                repository.completeStep(taskId, 1)
+                completeTask(repository, taskId, savedArtifact)
+            } else {
+                if (current.artifactUri != null) {
+                    // A stale/unreadable URI must not be mistaken for a completed artifact.
+                    repository.update(current.copy(artifactUri = null))
+                }
+                val latest = repository.get(taskId) ?: return Result.failure()
+                if (latest.executionSteps.any { it.status != ExecutionStepStatus.PENDING }) {
+                    repository.prepareRetry(taskId)
+                }
+                repository.startStep(taskId, 0)
+
+                val artifactUri = createArtifact(current.description)
+                require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла." }
+
+                // Persist the URI immediately. A later worker attempt can verify this exact file.
+                val afterCreation = repository.get(taskId)
+                    ?: throw IllegalStateException("Задача исчезла из хранилища.")
+                repository.update(afterCreation.copy(artifactUri = artifactUri))
+
+                repository.completeStep(taskId, 0)
+                repository.startStep(taskId, 1)
+                verifyArtifact(artifactUri)
+                repository.completeStep(taskId, 1)
+                completeTask(repository, taskId, artifactUri)
+            }
             Result.success()
         } catch (error: Exception) {
             val message = error.message?.takeIf { it.isNotBlank() }
                 ?: "Не удалось выполнить задачу."
             failTask(repository, taskId, message)
         }
+    }
+
+    private fun isReadable(artifactUri: String): Boolean = runCatching {
+        applicationContext.contentResolver
+            .openFileDescriptor(Uri.parse(artifactUri), "r")
+            ?.use { true } ?: false
+    }.getOrDefault(false)
+
+    private fun verifyArtifact(artifactUri: String) {
+        check(isReadable(artifactUri)) {
+            "Файл создан, но независимая проверка чтения не пройдена."
+        }
+    }
+
+    private fun completeTask(
+        repository: TaskRepository,
+        taskId: String,
+        artifactUri: String
+    ) {
+        val latest = repository.get(taskId)
+            ?: throw IllegalStateException("Задача исчезла из хранилища.")
+        repository.update(
+            TaskStateMachine.transition(
+                latest,
+                TaskStatus.COMPLETED,
+                artifactUri = artifactUri
+            )
+        )
     }
 
     private fun createArtifact(description: String): String {
