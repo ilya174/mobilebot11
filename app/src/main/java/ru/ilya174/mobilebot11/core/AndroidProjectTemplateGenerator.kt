@@ -404,6 +404,7 @@ object AndroidProjectTemplateGenerator {
                                     stock.add(StockItem(name, quantity))
                                 }
                                 saveItems()
+                                loadError = false
                                 nameInput.error = null
                                 quantityInput.error = null
                                 nameInput.text.clear()
