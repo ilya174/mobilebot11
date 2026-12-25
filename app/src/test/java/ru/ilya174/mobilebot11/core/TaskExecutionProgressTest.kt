@@ -61,7 +61,7 @@ class TaskExecutionProgressTest {
 
     @Test
     fun resumesAtVerificationWhenArtifactWasAlreadySaved() {
-        val started = TaskExecutionProgress.start(TaskExecutionProgress.initial(), 10, 20L)
+        val started = TaskExecutionProgress.start(TaskExecutionProgress.initial(), 0, 20L)
         val resumed = TaskExecutionProgress.resumeVerification(started, 30L)
 
         assertEquals(ExecutionStepStatus.COMPLETED, resumed[0].status)
