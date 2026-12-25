@@ -60,6 +60,23 @@ class TaskExecutionProgressTest {
     }
 
     @Test
+    fun resumesAtVerificationWhenArtifactWasAlreadySaved() {
+        val started = TaskExecutionProgress.start(TaskExecutionProgress.initial(), 10, 20L)
+        val resumed = TaskExecutionProgress.resumeVerification(started, 30L)
+
+        assertEquals(ExecutionStepStatus.COMPLETED, resumed[0].status)
+        assertEquals(ExecutionStepStatus.RUNNING, resumed[1].status)
+        assertEquals(30L, resumed[0].updatedAt)
+        assertEquals(30L, resumed[1].updatedAt)
+
+        val verified = TaskExecutionProgress.complete(resumed, 1, 40L)
+        assertEquals(
+            listOf(ExecutionStepStatus.COMPLETED, ExecutionStepStatus.COMPLETED),
+            verified.map { it.status }
+        )
+    }
+
+    @Test
     fun rejectsBlankFailureReason() {
         val started = TaskExecutionProgress.start(TaskExecutionProgress.initial(), 0, 10L)
         assertThrows(IllegalArgumentException::class.java) {
