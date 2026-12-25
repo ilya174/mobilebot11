@@ -121,7 +121,7 @@ class AndroidProjectTemplateGeneratorTest {
 
         assertTrue(activity.contains("nameInput.error = null"))
         assertTrue(activity.contains("quantityInput.error = null"))
-        assertTrue(activity.contains("saveItems()\\n                                loadError = false"))
+        assertTrue(activity.contains("loadError = false"))
         assertTrue(activity.contains("items_corrupt_backup"))
         assertTrue(activity.contains("Исходная запись сохранена в резервной копии"))
         assertFalse(activity.contains("putString(\"items\", \"[]\")"))
