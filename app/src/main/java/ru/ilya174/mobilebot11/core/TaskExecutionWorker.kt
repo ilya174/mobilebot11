@@ -130,34 +130,6 @@ class TaskExecutionWorker(
         }
     }
 
-    private fun completeAndVerify(
-        repository: TaskRepository,
-        taskId: String,
-        artifactUri: String
-    ) {
-        require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла." }
-        repository.completeStep(taskId, 0)
-        repository.startStep(taskId, 1)
-
-        val readable = runCatching {
-            applicationContext.contentResolver
-                .openFileDescriptor(Uri.parse(artifactUri), "r")
-                ?.use { true } ?: false
-        }.getOrDefault(false)
-
-        check(readable) { "Файл создан, но независимая проверка чтения не пройдена." }
-        repository.completeStep(taskId, 1)
-
-        val latest = repository.get(taskId)
-            ?: throw IllegalStateException("Задача исчезла из хранилища.")
-        repository.update(
-            TaskStateMachine.transition(
-                latest,
-                TaskStatus.COMPLETED,
-                artifactUri = artifactUri
-            )
-        )
-    }
 
     private fun failTask(repository: TaskRepository, taskId: String, message: String): Result {
         runCatching {
