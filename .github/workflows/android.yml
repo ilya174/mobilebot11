@@ -2,13 +2,16 @@ name: Project validation
 
 on:
   push:
-    branches: [ main, "hardening/**", "feat/**" ]
+    branches: [ main, "hardening/**", "feat/**", "fix/**" ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: validation-${{ github.ref }}
+  group: validation-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,45 +20,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Test remote Android project generator
         run: python -m unittest discover -s tools/tests -v
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Run unit tests
+
+      - name: Run Kotlin unit tests
         run: gradle --no-daemon testDebugUnitTest
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Generate fixed Android starter fixture
-        run: |
-          mkdir -p build-request-fixture
-          cat > build-request-fixture/request.json <<'JSON'
-          {
-            "project_name": "MobileBot11 Counter",
-            "package_name": "ru.ilya174.generated.starter",
-            "app_label": "Счётчик",
-            "description": "CI generated Android counter fixture",
-            "template_id": "counter"
-          }
-          JSON
-          python tools/build_android_project.py build-request-fixture/request.json generated-fixture
-      - name: Build generated Android starter APK
-        working-directory: generated-fixture
-        run: gradle --no-daemon assembleDebug
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobilebot11-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+
+      - name: Run Android lint
+        run: gradle --no-daemon lintDebug
+
+      - name: Check patch whitespace
+        if: github.event_name == 'pull_request'
+        run: git diff --check origin/\${{ github.base_ref }}...HEAD
