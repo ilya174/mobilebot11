@@ -13,7 +13,6 @@
 - Есть модель задачи и шагов, централизованный TaskStateMachine, TaskRepository и WorkManager worker.
 - WorkManager ставит уникальную работу на задачу с ExistingWorkPolicy.KEEP. Worker сохраняет URI результата до независимой проверки чтения и умеет повторно проверить уже сохранённый читаемый файл.
 - Токен GitHub хранится через Android Keystore.
-- LocalLlamaGateway принимает только loopback base URL, ограничивает методы/endpoints, отключает redirects и ограничивает request/response до 256 KiB; process identity authentication отсутствует.
 
 ### GitHub и MCP
 - Android GitHubSync ограничивает операции записи отдельными ветками `agent/*`, проверяет целевой endpoint, метод и ветку; прямой write в `main` отклоняется.
