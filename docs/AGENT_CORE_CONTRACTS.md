@@ -10,7 +10,9 @@
 - `AgentStepV1` содержит step ID, tool ID, входные данные, risk level, timeout, idempotency key и лимит попыток.
 - `TaskPlanValidator` отклоняет неизвестную версию, чужой task ID, пустой/слишком большой план, повторяющиеся ID/ключи, неизвестный tool, несовпадение уровня риска, неизвестные входные поля, чрезмерный timeout и небезопасные повторы.
 - Исходные лимиты: 256 KiB на сырой ответ модели, 5 MiB на выходной файл, 20 шагов, 3 запуска шага суммарно и 120 секунд timeout.
-- `validateModelResponseSize` проверяет размер сырого ответа до JSON-декодирования. Сам JSON-декодер и вызов этой проверки из LocalLlamaGateway ещё не подключены.
+- `TaskPlanJsonDecoder` строго разбирает один JSON object, отклоняет неизвестные поля/типы и проверяет размер сырого ответа до parsing.
+- Decoder и response-size guard пока не вызваны из LocalLlamaGateway; текущий свободный текстовый планировщик остаётся отдельным legacy path.
+- Instrumentation tests декодера добавлены и компилируются в CI, но не запускаются на эмуляторе.
 
 ## Tool Registry
 
@@ -31,7 +33,7 @@
 
 ## Текущее ограничение
 
-Пакет пока не подключён к `MainActivity`, `TaskPlanner`, `LocalLlamaGateway` или `TaskExecutionWorker`. Нет JSON-декодера TaskPlan v1, реальных зарегистрированных production handlers, Approval store, AuditEvent и dispatcher. Нельзя заявлять о полной автономности или о том, что модель уже проходит через этот Policy Engine.
+Пакет пока не подключён к `MainActivity`, `TaskPlanner`, `LocalLlamaGateway` или `TaskExecutionWorker`. Нет подключения JSON-декодера к LocalLlamaGateway, реальных зарегистрированных production handlers, Approval store, AuditEvent и dispatcher. Нельзя заявлять о полной автономности или о том, что модель уже проходит через этот Policy Engine.
 
 ## Проверки
 
