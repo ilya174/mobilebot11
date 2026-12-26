@@ -180,8 +180,8 @@ $context
         } finally {
             connection.disconnect()
         }
-    }}
-
+    }
+}
 
 internal object LocalLlamaGatewaySecurity {
     const val MAX_REQUEST_BYTES = 262_144
