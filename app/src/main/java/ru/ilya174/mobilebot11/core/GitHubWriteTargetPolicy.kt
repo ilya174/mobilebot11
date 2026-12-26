@@ -20,17 +20,20 @@ internal object GitHubWriteTargetPolicy {
     ) {
         if (method.uppercase() in setOf("GET", "HEAD")) return
 
+        val parsed = runCatching { URL(url) }
+            .getOrElse { throw IllegalArgumentException("Invalid GitHub API URL.") }
+        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
         val targetBranch = when {
-            url.endsWith("/git/refs") -> payload.optString("ref")
+            path == "git/refs" -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
                 ?.removePrefix("refs/heads/")
-            "/git/refs/heads/" in url -> URL(url).path
-                .removePrefix("/repos/ilya174/mobilebot11/git/refs/heads/")
-            "/contents/" in URL(url).path -> payload.optString("branch)
-            URL(url).path.endsWith("/pulls") -> pullRequestHeadBranch(payload.optString("head"))
+            path.startsWith("git/refs/heads/") ->
+                path.removePrefix("git/refs/heads/")
+            path.startsWith("contents/") -> payload.optString("branch")
+            path == "pulls" -> pullRequestHeadBranch(payload.optString("head"))
             else -> null
         }
-        val baseBranch = if (URL(url).path.endsWith("/pulls")) payload.optString("base") else null
+        val baseBranch = if (path == "pulls") payload.optString("base") else null
 
         require(isAllowedRequest(method, url, targetBranch, baseBranch, defaultBranch)) {
             "GitHub write rejected: method, endpoint, and isolated branch must match."
