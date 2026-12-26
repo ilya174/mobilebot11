@@ -32,13 +32,16 @@ internal object AgentTaskJsonCodec {
         buildList {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                runCatching { item.toTask() }.getOrNull()?.let(::add)
+                runCatching { item.toTask() }
+                    .getOrNull()
+                    ?.takeIf { it.id.isNotBlank() }
+                    ?.let(::add)
             }
         }.sortedByDescending { it.createdAt }
     }.getOrDefault(emptyList())
 
     fun decode(raw: String): AgentTask? = runCatching {
-        JSONObject(raw).toTask()
+        JSONObject(raw).toTask().takeIf { it.id.isNotBlank() }
     }.getOrNull()
 
     private fun JSONObject.toTask(): AgentTask {
