@@ -80,6 +80,20 @@ object TaskExecutionProgress {
         }
     }
 
+    /**
+     * Resume after an artifact URI was durably saved but verification was interrupted.
+     * The creation checkpoint is reused; only independent file verification is repeated.
+     */
+    fun resumeVerification(
+        steps: List<ExecutionStepProgress>,
+        now: Long
+    ): List<ExecutionStepProgress> {
+        val reset = resetForRetry(steps, now)
+        val creating = start(reset, 0, now)
+        val created = complete(creating, 0, now)
+        return start(created, 1, now)
+    }
+
     fun recover(steps: List<ExecutionStepProgress>, now: Long): List<ExecutionStepProgress> =
         steps.map { step ->
             if (step.status == ExecutionStepStatus.RUNNING) step.copy(
