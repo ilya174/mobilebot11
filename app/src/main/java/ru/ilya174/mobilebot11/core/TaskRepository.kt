@@ -3,11 +3,10 @@ package ru.ilya174.mobilebot11.core
 import android.content.Context
 
 /**
- * Synchronous compatibility facade over Room.
+ * Synchronous repository API backed by Room.
  *
- * Existing Activity and WorkManager call sites use synchronous operations. The database
- * is therefore temporarily configured for main-thread access; moving these calls to
- * asynchronous use cases is an explicit follow-up, not hidden behind this migration.
+ * Callers must use a background dispatcher/executor. MainActivity performs all repository
+ * access on its single-thread executor; WorkManager invokes this repository from a worker.
  */
 class TaskRepository(context: Context) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
