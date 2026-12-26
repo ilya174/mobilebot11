@@ -56,7 +56,7 @@ object TaskPlanValidator {
             requirePlan(step.stepId.isNotBlank() && step.stepId.length <= MAX_STEP_ID_LENGTH, "Некорректный stepId")
             requirePlan(stepIds.add(step.stepId), "Повторяющийся stepId")
             requirePlan(step.toolId.isNotBlank() && step.toolId.length <= MAX_TOOL_ID_LENGTH, "Некорректный toolId")
-            requirePlan(step.idempotencyKey.length in 8..MAX_IDEMPOTENCY_KEY_LENGTH, "Некорректный idempotencyKey")
+            requirePlan(step.idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{8,$MAX_IDEMPOTENCY_KEY_LENGTH}")), "Некорректный idempotencyKey")
             requirePlan(idempotencyKeys.add(step.idempotencyKey), "Повторяющийся idempotencyKey")
             requirePlan(step.timeoutMs in 1..MAX_STEP_TIMEOUT_MS, "Превышен допустимый timeout шага")
             requirePlan(step.maxAttempts in 1..MAX_STEP_ATTEMPTS, "Превышен лимит запусков шага")
