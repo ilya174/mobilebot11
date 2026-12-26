@@ -44,7 +44,7 @@ object TaskPlanValidator {
 
     fun validate(plan: TaskPlanV1, expectedTaskId: String, registry: ToolRegistry) {
         requirePlan(plan.schemaVersion == SCHEMA_VERSION, "Неподдерживаемая версия плана")
-        requirePlan(plan.taskId.isNotBlank() && plan.taskId.length <= MAX_TASK_ID_LENGTH, "Некорректный taskId")
+        requirePlan(plan.taskId.matches(Regex("[A-Za-z0-9._:-]{1,$MAX_TASK_ID_LENGTH}")), "Некорректный taskId")
         requirePlan(plan.taskId == expectedTaskId, "План относится к другой задаче")
         requirePlan(plan.createdAt > 0L, "Некорректная дата создания плана")
         requirePlan(plan.steps.isNotEmpty(), "План не содержит шагов")
@@ -53,7 +53,7 @@ object TaskPlanValidator {
         val stepIds = HashSet<String>()
         val idempotencyKeys = HashSet<String>()
         plan.steps.forEach { step ->
-            requirePlan(step.stepId.isNotBlank() && step.stepId.length <= MAX_STEP_ID_LENGTH, "Некорректный stepId")
+            requirePlan(step.stepId.matches(Regex("[A-Za-z0-9._-]{1,$MAX_STEP_ID_LENGTH}")), "Некорректный stepId")
             requirePlan(stepIds.add(step.stepId), "Повторяющийся stepId")
             requirePlan(step.toolId.isNotBlank() && step.toolId.length <= MAX_TOOL_ID_LENGTH, "Некорректный toolId")
             requirePlan(step.idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{8,$MAX_IDEMPOTENCY_KEY_LENGTH}")), "Некорректный idempotencyKey")
