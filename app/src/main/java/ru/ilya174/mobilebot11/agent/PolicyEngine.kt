@@ -35,6 +35,11 @@ class PolicyEngine(
         ) {
             return PolicyDecision.Denied("Входные данные не соответствуют схеме инструмента")
         }
+        if (!step.stepId.matches(Regex("[A-Za-z0-9._-]{1,64}")) ||
+            !step.idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{8,128}"))
+        ) {
+            return PolicyDecision.Denied("Некорректный идентификатор шага или ключ идемпотентности")
+        }
         if (!spec.idempotent && step.maxAttempts > 1) {
             return PolicyDecision.Denied("Неидемпотентный инструмент нельзя автоматически повторять")
         }
@@ -43,11 +48,7 @@ class PolicyEngine(
             RiskLevel.R0, RiskLevel.R1 -> PolicyDecision.Allowed
             RiskLevel.R2 -> {
                 val targetBranch = step.input["targetBranch"]
-                if (targetBranch.isNullOrBlank() ||
-                    targetBranch == "main" ||
-                    targetBranch == defaultBranch ||
-                    spec.allowedBranchPrefixes.none { targetBranch.startsWith(it) }
-                ) {
+                if (targetBranch.isNullOrBlank() || !isSafeWorkingBranch(targetBranch, spec.allowedBranchPrefixes)) {
                     PolicyDecision.Denied("Внешняя запись разрешена только в явно разрешённую рабочую ветку")
                 } else {
                     PolicyDecision.RequiresApproval("Внешняя запись требует подтверждения точного diff")
@@ -57,5 +58,25 @@ class PolicyEngine(
                 "Операции R3 заблокированы: проверяемый механизм отдельного подтверждения ещё не подключён"
             )
         }
+    }
+
+    private fun isSafeWorkingBranch(branch: String, allowedPrefixes: Set<String>): Boolean {
+        if (branch.length !in 1..128 ||
+            branch == "main" ||
+            branch == defaultBranch ||
+            !branch.matches(Regex("[A-Za-z0-9._/-]+")) ||
+            branch.startsWith("/") ||
+            branch.endsWith("/") ||
+            branch.contains("//") ||
+            branch.contains("..") ||
+            branch.contains("@{")
+        ) {
+            return false
+        }
+        val segments = branch.split("/")
+        if (segments.any { it.isBlank() || it.startsWith(".") || it.endsWith(".") || it.endsWith(".lock") }) {
+            return false
+        }
+        return allowedPrefixes.any { branch.startsWith(it) }
     }
 }
