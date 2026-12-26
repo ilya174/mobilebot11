@@ -16,6 +16,7 @@ data class ToolSpec(
     val requiredInputs: Set<String>,
     val optionalInputs: Set<String> = emptySet(),
     val maxTimeoutMs: Long = TaskPlanValidator.MAX_STEP_TIMEOUT_MS,
+    val maxOutputBytes: Long = TaskPlanValidator.MAX_ARTIFACT_BYTES.toLong(),
     val idempotent: Boolean = true,
     val allowedBranchPrefixes: Set<String> = emptySet()
 ) {
@@ -36,6 +37,9 @@ class ToolRegistry(specs: Collection<ToolSpec>) {
             }
             require(spec.maxTimeoutMs in 1..TaskPlanValidator.MAX_STEP_TIMEOUT_MS) {
                 "Invalid tool timeout: ${spec.toolId}"
+            }
+            require(spec.maxOutputBytes in 1..TaskPlanValidator.MAX_ARTIFACT_BYTES.toLong()) {
+                "Invalid tool output limit: ${spec.toolId}"
             }
             require(spec.requiredInputs.intersect(spec.optionalInputs).isEmpty()) {
                 "Required and optional input fields overlap: ${spec.toolId}"
