@@ -39,6 +39,27 @@ class TaskPlanValidatorTest {
     }
 
     @Test
+    fun enforcesRawModelResponseSizeAndStepCount() {
+        TaskPlanValidator.validateModelResponseSize(TaskPlanValidator.MAX_MODEL_RESPONSE_BYTES)
+        assertThrows( TaskPlanValidationException::class.java) {
+            TaskPlanValidator.validateModelResponseSize(TaskPlanValidator.MAX_MODEL_RESPONSE_BYTES + 1)
+        }
+        assertThrows(TaskPlanValidationException::class.java) {
+            TaskPlanValidator.validateModelResponseSize(-1)
+        }
+        val step = validPlan().steps.single()
+        assertThrows(TaskPlanValidationException::class.java) {
+            TaskPlanValidator.validate(
+                validPlan().copy(steps = List(TaskPlanValidator.MAX_STEPS + 1) { index ->
+                    step.copy(stepId = "step-$index", idempotencyKey = "idem-key-$index-000")
+                }),
+                "task-123",
+                registry
+            )
+        }
+    }
+
+    @Test
     fun rejectsWrongVersionAndTaskBinding() {
         assertThrows(TaskPlanValidationException::class.java) {
             TaskPlanValidator.validate(validPlan().copy(schemaVersion = 2), "task-123", registry)
