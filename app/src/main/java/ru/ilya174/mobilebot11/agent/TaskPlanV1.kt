@@ -1,7 +1,5 @@
 package ru.ilya174.mobilebot11.agent
 
-import java.nio.charset.StandardCharsets
-
 enum class RiskLevel(val severity: Int) {
     R0(0),
     R1(1),
@@ -78,13 +76,10 @@ object TaskPlanValidator {
             }
         }
 
-        val inputBytes = plan.steps.sumOf { step ->
-            step.input.entries.sumOf { (key, value) ->
-                key.toByteArray(StandardCharsets.UTF_8).size.toLong() +
-                    value.toByteArray(StandardCharsets.UTF_8).size.toLong()
-            }
-        }
-        requirePlan(inputBytes <= MAX_MODEL_RESPONSE_BYTES.toLong(), "Входные данные плана превышают лимит")
+    }
+
+    fun validateModelResponseSize(responseBytes: Int) {
+        requirePlan(responseBytes in 0..MAX_MODEL_RESPONSE_BYTES, "Ответ модели превышает лимит 256 KiB")
     }
 
     private fun requirePlan(condition: Boolean, message: String) {
