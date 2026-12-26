@@ -71,5 +71,11 @@ abstract class TaskDatabase : RoomDatabase() {
                     .build()
                     .also { instance = it }
             }
+
+        @Synchronized
+        internal fun closeForTests() {
+            instance?.close()
+            instance = null
+        }
     }
 }
