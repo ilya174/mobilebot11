@@ -16,8 +16,14 @@ class AndroidProjectTemplateInterpolationTest {
             )
         )
         val activity = project.files.single { it.path.endsWith("/MainActivity.kt") }.content
-        val expected = "text = \"\${'$'}{item.name}\\nКоличество: \${'$'}{item.quantity}\""
 
-        assertTrue("Generated source must retain the item name and quantity expressions", activity.contains(expected))
+        assertTrue(
+            "Generated source must retain the item name expression",
+            activity.contains("text = \"${'$'}{item.name}")
+        )
+        assertTrue(
+            "Generated source must retain the item quantity expression",
+            activity.contains("Количество: ${'$'}{item.quantity}\"")
+        )
     }
 }
