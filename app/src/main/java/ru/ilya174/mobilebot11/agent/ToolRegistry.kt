@@ -53,8 +53,8 @@ class ToolRegistry(registrations: Collection<ToolRegistration>) {
             require(spec.requiredInputs.all(String::isNotBlank) && spec.optionalInputs.all(String::isNotBlank)) {
                 "Tool input names cannot be blank: ${spec.toolId}"
             }
-            require(spec.allowedBranchPrefixes.all { it.isNotBlank() && it.endsWith("/") }) {
-                "Branch allowlist entries must be non-empty prefixes ending in '/': ${spec.toolId}"
+            require(spec.allowedBranchPrefixes.all { it.matches(Regex("[a-z][a-z0-9_-]{0,31}/")) }) {
+                "Branch allowlist entries must be safe lowercase prefixes ending in '/': ${spec.toolId}"
             }
         }
         byId = registrations.associateBy { it.spec.toolId }
