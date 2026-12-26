@@ -6,12 +6,14 @@ import org.junit.Test
 class TaskPlanValidatorTest {
     private val registry = ToolRegistry(
         listOf(
-            ToolSpec(
-                toolId = "artifact.write_text",
-                riskLevel = RiskLevel.R1,
-                availability = ToolAvailability.IMPLEMENTED,
-                requiredInputs = setOf("content"),
-                optionalInputs = setOf("fileName")
+            ToolRegistration(
+                ToolSpec(
+                    toolId = "artifact.write_text",
+                    riskLevel = RiskLevel.R1,
+                    requiredInputs = setOf("content"),
+                    optionalInputs = setOf("fileName")
+                ),
+                ToolHandler { ToolResult() }
             )
         )
     )
@@ -119,13 +121,15 @@ class TaskPlanValidatorTest {
     fun rejectsNonIdempotentAutomaticRetry() {
         val nonIdempotent = ToolRegistry(
             listOf(
-                ToolSpec(
-                    toolId = "github.publish",
-                    riskLevel = RiskLevel.R2,
-                    availability = ToolAvailability.IMPLEMENTED,
-                    requiredInputs = setOf("targetBranch"),
-                    idempotent = false,
-                    allowedBranchPrefixes = setOf("agent/")
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "github.publish",
+                        riskLevel = RiskLevel.R2,
+                        requiredInputs = setOf("targetBranch"),
+                        idempotent = false,
+                        allowedBranchPrefixes = setOf("agent/")
+                    ),
+                    ToolHandler { ToolResult() }
                 )
             )
         )
