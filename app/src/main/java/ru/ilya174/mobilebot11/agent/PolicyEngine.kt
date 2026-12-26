@@ -17,7 +17,7 @@ class PolicyEngine(
     fun evaluate(step: AgentStepV1): PolicyDecision {
         val spec = registry.find(step.toolId)
             ?: return PolicyDecision.Denied("Инструмент не зарегистрирован")
-        if (spec.availability != ToolAvailability.IMPLEMENTED) {
+        if (!registry.hasHandler(step.toolId)) {
             return PolicyDecision.Denied("У инструмента пока нет подключённого исполнителя")
         }
         if (step.riskLevel != spec.riskLevel) {
