@@ -16,6 +16,7 @@
 - Токен GitHub хранится через Android Keystore.
 
 ### Agent Core contracts
+- Добавлен TaskPlanJsonDecoder: один JSON object, allowlist полей, строковые input значения, проверка task binding и размера до parsing. Его instrumentation tests компилируются в CI, но не исполняются.
 - Добавлены типизированные TaskPlanV1/AgentStepV1 и структурный TaskPlanValidator.
 - Добавлен ToolRegistry с проверкой уникальности ID, input schema, timeout, output-size и branch prefixes; tool без concrete handler считается неисполняемым.
 - Добавлен PolicyEngine: R0/R1 разрешаются только при зарегистрированном handler; R2 может только запросить approval для безопасной рабочей ветки; R3 блокируется.
@@ -32,7 +33,7 @@
 
 ### Архитектура агента
 - Нет полного runtime цикла plan → validate → policy → tool dispatch → verify → deliver.
-- Нет JSON decoder TaskPlan v1 и проверки размера ответа модели до JSON parsing.
+- Строгий TaskPlan v1 JSON decoder и проверка размера сырого ответа добавлены; они пока не подключены к LocalLlamaGateway.
 - Нет production Tool handlers и реального подключения PolicyEngine к worker.
 - Нет универсальной модели Approval, привязанной к exact diff/content hash, base commit, plan version и expiry.
 - Нет полноценного AuditEvent журнала.
