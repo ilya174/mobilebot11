@@ -51,6 +51,9 @@ jobs:
       - name: Run Kotlin unit tests
         run: gradle --no-daemon testDebugUnitTest
 
+      - name: Compile Android instrumentation tests
+        run: gradle --no-daemon assembleDebugAndroidTest
+
       - name: Run Android lint
         run: gradle --no-daemon lintDebug
 
