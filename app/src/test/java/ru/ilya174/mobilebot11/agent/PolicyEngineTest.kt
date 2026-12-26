@@ -84,6 +84,31 @@ class PolicyEngineTest {
     }
 
     @Test
+    fun rejectsUnsafeWorkingBranchNames() {
+        val registry = ToolRegistry(
+            listOf(
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "github.create_pr",
+                        riskLevel = RiskLevel.R2,
+                        requiredInputs = setOf("targetBranch"),
+                        allowedBranchPrefixes = setOf("agent/")
+                    ),
+                    handler()
+                )
+            )
+        )
+        val engine = PolicyEngine(registry)
+        listOf("agent/../main", "agent/.hidden", "agent/task.lock", "agent/bad name", "agent//double")
+            .forEach { branch ->
+                assertEquals(
+                    PolicyDecision.Denied("Внешняя запись разрешена только в явно разрешённую рабочую ветку"),
+                    engine.evaluate(step("github.create_pr", RiskLevel.R2, mapOf("targetBranch" to branch)))
+                )
+            }
+    }
+
+    @Test
     fun r3AndUnknownToolsFailClosed() {
         val registry = ToolRegistry(
             listOf(
