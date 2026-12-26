@@ -19,7 +19,7 @@
 | MB-ARC-001 | Нужна строгая матрица переходов состояния. | TaskStateMachine существует для текущих статусов; полная целевая модель с approval/verification/queue не реализована. |
 | MB-ARC-002 | Шагам нужны risk, timeout, idempotency и безопасные retry. | Текущие checkpoint/recovery улучшены в PR #41; полный typed step contract и idempotency для внешних записей ещё не реализованы. |
 | MB-ARC-003 | Локальное завершение не должно зависеть от GitHub. | Зафиксировано как архитектурное решение; отдельный end-to-end offline test на целевом телефоне ещё нужен. |
-| MB-SEC-003 | Произвольные shell/OS-команды должны считаться R3. | Требование сохранено в Security Model; единого Tool Registry и Policy Engine пока нет. |
+| MB-SEC-003 | Произвольные shell/OS-команды должны считаться R3. | Требование сохранено в Security Model; базовые Tool Registry/Policy Engine contracts готовятся в PR #46, runtime integration ещё не выполнена. |
 | MB-SEC-004 | Loopback HTTP допускает подмену локального сервера. | Остаточный риск явно описан; TLS pinning/аутентификация процесса не заявляются реализованными. |
 | MB-TST-001 | Нужны жёсткие числовые лимиты с тестами граница/+1. | Лимиты внесены в архитектурные требования; полная централизация и тесты всех границ остаются отдельной задачей. |
 | MB-TST-002 | Обычный CI не должен собирать или публиковать APK. | Исправлено в PR #39; обычный CI теперь выполняет тесты и lint без APK. Отдельный allowlist build workflow остаётся самостоятельным сценарием. |
@@ -34,18 +34,20 @@
 - **PR #41:** улучшены восстановление задач и checkpoint артефакта; повреждённые inventory-данные сохраняются для восстановления.
 - **PR #40:** добавлены branch/write-target guards для Android GitHubSync и MCP server; запрещена прямая запись в main.
 - **PR #42:** обновлены README, CURRENT_AUDIT, TASK_EXECUTION, ROADMAP; добавлены индекс документации и спецификация непрерывного цикла.
-- **PR #43:** начата миграция task persistence с SharedPreferences JSON на Room с одноразовым импортом и backup старого payload. На момент записи — открытый PR, проверка CI ещё не завершена.
+- **PR #44:** сохранены ADR-008–ADR-011, уточнены правила команды ИИ и модель безопасности.
+- **PR #43:** Room task storage и одноразовый идемпотентный импорт SharedPreferences JSON объединены; исходный payload сохраняется в backup. CI прошёл unit tests, instrumentation-test compilation, Android Lint и whitespace check. Instrumentation tests пока не запускались на устройстве.
 
 ## Оставшиеся фундаментальные направления
 
-1. Убрать синхронные обращения к Room из UI и перейти к асинхронным application use cases.
-2. Ввести versioned TaskPlan и строгую валидацию ответа модели.
-3. Реализовать Tool Registry и fail-closed Policy Engine.
-4. Реализовать Approval, привязанный к hash/base commit/plan version/expiry.
-5. Добавить AuditEvent и durable project-level dispatcher с lease, idempotency и checkpoint.
-6. Проверить instrumentation tests на эмуляторе и E2E на физическом Android.
-7. Провести отдельную проверку производительности, offline recovery и локальной модели на целевом телефоне.
+1. Запустить Room instrumentation tests на эмуляторе и проверить миграцию на реальном Android.
+2. Подключить JSON decoder TaskPlan v1 и response-size guard к Model Gateway.
+3. Зарегистрировать реальные production tool handlers и подключить PolicyEngine к worker; текущие контракты PR #46 пока изолированы.
+4. Реализовать Approval, привязанный к hash/base commit/plan version/expiry, и AuditEvent.
+5. Добавить durable project-level dispatcher с lease, idempotency и checkpoint.
+6. Провести E2E, offline recovery и проверку производительности на целевом телефоне.
 
 ## Правило достоверности
+
+- **PR #46:** добавляет TaskPlan v1, handler-backed Tool Registry и fail-closed Policy Engine с unit tests; до подключения к LocalLlamaGateway/TaskExecutionWorker это только изолированный слой контрактов.
 
 Статус «реализовано» присваивается только при наличии проверенного кода и успешной проверки. Документ, интерфейс или открытый PR сами по себе не доказывают завершение задачи.

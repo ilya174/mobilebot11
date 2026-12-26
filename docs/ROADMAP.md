@@ -1,6 +1,6 @@
 # План разработки MobileBot11
 
-## Текущая стадия: ограниченный локальный исполнитель и безопасные GitHub-ветки
+## Текущая стадия: устойчивое локальное хранение и первые контракты Agent Core
 
 ### Подтверждённо выполнено
 - [x] Android-прототип с локальным планировщиком и адаптером llama.cpp.
@@ -13,38 +13,40 @@
 - [x] Сохранение повреждённых inventory-данных в резервную копию вместо безусловного перезаписывания пустым списком.
 - [x] Исправление Kotlin interpolation в inventory-шаблоне и regression test.
 - [x] CI без APK-сборки: Python generator tests, MCP pytest, Kotlin unit tests, Android Lint и patch whitespace check.
-- [x] MCP GitHub write guard: только `claude/*`, проверка фактического endpoint/method/branch и запрет redirect.
-- [x] Android GitHub write guard: только `agent/*`, проверка репозитория/URL/endpoint/method/branch и запрет прямой записи в `main`.
-- [x] GitHub write-операции оформляются PR; автоматический merge отсутствует.
+- [x] MCP GitHub write guard: только `claude/*`, проверка endpoint/method/branch и запрет redirect.
+- [x] Android GitHub write guard: только `agent/*`, проверка repository/URL/endpoint/method/branch и запрет прямой записи в `main`.
+- [x] GitHub write-операции оформляются PR; автоматического merge из приложения нет.
+- [x] Room database и DAO для задач; одноразовый идемпотентный импорт SharedPreferences JSON с сохранением исходного payload в backup.
+- [x] Все операции MainActivity с TaskRepository выполняются через фоновый executor; Room main-thread queries запрещены.
+- [x] Instrumentation migration tests добавлены и компилируются в CI; их фактический запуск на эмуляторе/устройстве ещё не выполнен.
+- [x] Изолированные TaskPlan v1, Tool Registry и fail-closed Policy Engine contracts с unit tests; интеграция в runtime ещё не выполнена.
 
 ### Не реализовано
-- [ ] Room и миграции вместо SharedPreferences JSON.
-- [ ] Полный Agent Core и раздельные use cases.
-- [ ] Версионированная схема плана и строгая проверка JSON модели.
-- [ ] Tool Registry с типизированными input/output schema.
-- [ ] Policy Engine и матрица рисков/разрешений.
-- [ ] Approval, привязанный к hash содержимого, base commit, plan version и сроку действия.
+- [ ] JSON decoder TaskPlan v1 и проверка размера сырого ответа внутри LocalLlamaGateway.
+- [ ] Регистрация реальных production handlers и подключение Policy Engine к исполнению задач.
+- [ ] Полный application layer/use cases; MainActivity всё ещё содержит часть orchestration logic.
+- [ ] Approval store, привязанный к content hash, base commit, plan version и сроку действия.
 - [ ] AuditEvent журнал с редактированием секретов.
 - [ ] Project-level event dispatcher, durable queue, lease/lock и idempotency.
-- [ ] Интеграционные тесты, включая отказ сети, восстановление и повторные события.
-- [ ] E2E-проверка на целевом Android.
-- [ ] Отдельный release gate и проверка финальной сборки по согласию владельца.
+- [ ] Интеграционные тесты: отказ сети, crash recovery, повторные события, истёкший lease и blocked task.
+- [ ] Запуск instrumentation tests на эмуляторе и E2E на целевом Android.
+- [ ] Отдельный release gate и финальная сборка APK по согласию владельца.
 
-## Следующий этап — надёжное ядро исполнения
+## Следующий этап — подключить Agent Core к реальному исполнению
 
-1. Перенести задачи и шаги в Room; добавить миграции и тесты совместимости старого SharedPreferences JSON.
-2. Разделить MainActivity на UI, application use cases и инфраструктурные адаптеры.
-3. Ввести TaskPlan v1 с JSON schema, лимитами и явными tool IDs.
-4. Реализовать Tool Registry и Policy Engine с fail-closed поведением.
-5. Добавить Approval и AuditEvent; тестировать replay, изменённый diff, истёкшее подтверждение и неизвестный инструмент.
-6. Построить durable очередь и project-level dispatcher: lease TTL, idempotency key, checkpoint и событие продолжения.
-7. Проверить crash recovery, отмену и повтор на эмуляторе и целевом телефоне.
+1. Добавить строгий JSON decoder TaskPlan v1 и ограничение ответа до разбора; покрыть тестами malformed/oversized JSON.
+2. Зарегистрировать реальные локальные handlers, затем подключить TaskPlanValidator и PolicyEngine к TaskExecutionWorker.
+3. Добавить Approval с одноразовым атомарным consumption и привязкой к SHA-256 diff/content, base commit, plan version и expiry.
+4. Добавить AuditEvent для планов, policy decisions, tool calls, approvals и артефактов.
+5. Построить durable project-level dispatcher: очередь, lease TTL, idempotency key, checkpoint и событие продолжения.
+6. Запустить instrumentation tests на эмуляторе и проверить crash recovery на целевом телефоне.
 
 ## Критерии качества
-- Не объявлять функцию готовой только по наличию кода.
-- Каждый write-path должен отклонять main до сетевого запроса.
-- Не выполнять неизвестный tool или произвольную команду.
-- Не допускать дублирующей работы при повторном событии.
+- Не объявлять функцию готовой только по наличию кода или спецификации.
+- Каждый write-path отклоняет main/default branch до сетевого запроса.
+- Не выполнять неизвестный tool, отсутствующий handler или произвольную команду.
+- Не повторять неидемпотентные действия автоматически.
+- R2 требует подтверждения точного действия; R3 остаётся закрытым до полноценного approval.
 - Обычный CI не собирает и не публикует APK.
 - Release build выполняется только через отдельный gate и после явного согласования.
-- Документация должна соответствовать проверенному коду и CI.
+- Документация соответствует проверенному коду, CI и фактическому устройству.

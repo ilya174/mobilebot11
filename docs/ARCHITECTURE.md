@@ -23,6 +23,12 @@ MobileBot11 — Android-first персональный агент. Пользо�
 8. Background — WorkManager.
 9. Delivery — проверка и передача артефактов.
 
+## Фактическая граница реализации
+
+В пакете `agent/` добавлены типизированные TaskPlan v1, handler-backed ToolRegistry и fail-closed PolicyEngine. На текущем этапе это изолированные контракты и unit tests: LocalLlamaGateway не декодирует TaskPlan v1, production handlers не зарегистрированы, TaskExecutionWorker не вызывает PolicyEngine. Наличие этих классов не означает, что весь описанный ниже поток уже работает.
+
+Room используется для хранения задач; старый SharedPreferences JSON переносится одноразово с резервной копией. Все обращения MainActivity к TaskRepository выполняются в фоне.
+
 ## Поток
 Запрос → сохранение задачи → план → проверка разрешений → подтверждение при необходимости → выполнение шагов → верификация → diff → подтверждение публикации → GitHub branch/commit → доставка на Android.
 
