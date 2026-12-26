@@ -151,8 +151,8 @@ $context
             "Запрос к этому endpoint запрещён"
         }
         val bodyBytes = body?.toByteArray(Charsets.UTF_8)
-        if (bodyBytes != null && bodyBytes.size > LocalLlamaGatewaySecurity.MAX_REQUEST_BYTES) {
-            throw IllegalArgumentException("Запрос к локальной модели превышает лимит 256 KiB")
+        if (bodyBytes != null) {
+            LocalLlamaGatewaySecurity.validateRequestSize(bodyBytes.size)
         }
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -210,6 +210,12 @@ internal object LocalLlamaGatewaySecurity {
             "Некорректный порт локальной модели"
         }
         return baseUrl.trimEnd('/')
+    }
+
+    fun validateRequestSize(requestBytes: Int) {
+        require(requestBytes in 0..MAX_REQUEST_BYTES) {
+            "Запрос к локальной модели превышает лимит 256 KiB"
+        }
     }
 
     fun isAllowedRequest(path: String, method: String): Boolean = when {
