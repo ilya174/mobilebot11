@@ -19,15 +19,19 @@ class PolicyEngineTest {
         maxAttempts = attempts
     )
 
+    private fun handler() = ToolHandler { ToolResult() }
+
     @Test
-    fun localImplementedToolIsAllowed() {
+    fun localRegisteredHandlerIsAllowed() {
         val registry = ToolRegistry(
             listOf(
-                ToolSpec(
-                    toolId = "artifact.write_text",
-                    riskLevel = RiskLevel.R1,
-                    availability = ToolAvailability.IMPLEMENTED,
-                    requiredInputs = setOf("content")
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "artifact.write_text",
+                        riskLevel = RiskLevel.R1,
+                        requiredInputs = setOf("content")
+                    ),
+                    handler()
                 )
             )
         )
@@ -38,11 +42,12 @@ class PolicyEngineTest {
     fun specifiedButUnimplementedToolIsDenied() {
         val registry = ToolRegistry(
             listOf(
-                ToolSpec(
-                    toolId = "artifact.write_text",
-                    riskLevel = RiskLevel.R1,
-                    availability = ToolAvailability.SPECIFIED,
-                    requiredInputs = setOf("content")
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "artifact.write_text",
+                        riskLevel = RiskLevel.R1,
+                        requiredInputs = setOf("content")
+                    )
                 )
             )
         )
@@ -56,12 +61,14 @@ class PolicyEngineTest {
     fun externalWriteRequiresApprovalAndBranchAllowlist() {
         val registry = ToolRegistry(
             listOf(
-                ToolSpec(
-                    toolId = "github.create_pr",
-                    riskLevel = RiskLevel.R2,
-                    availability = ToolAvailability.IMPLEMENTED,
-                    requiredInputs = setOf("targetBranch"),
-                    allowedBranchPrefixes = setOf("agent/", "claude/")
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "github.create_pr",
+                        riskLevel = RiskLevel.R2,
+                        requiredInputs = setOf("targetBranch"),
+                        allowedBranchPrefixes = setOf("agent/", "claude/")
+                    ),
+                    handler()
                 )
             )
         )
@@ -80,11 +87,13 @@ class PolicyEngineTest {
     fun r3AndUnknownToolsFailClosed() {
         val registry = ToolRegistry(
             listOf(
-                ToolSpec(
-                    toolId = "os.shell",
-                    riskLevel = RiskLevel.R3,
-                    availability = ToolAvailability.IMPLEMENTED,
-                    requiredInputs = setOf("command")
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "os.shell",
+                        riskLevel = RiskLevel.R3,
+                        requiredInputs = setOf("command")
+                    ),
+                    handler()
                 )
             )
         )
@@ -104,11 +113,34 @@ class PolicyEngineTest {
         val spec = ToolSpec(
             toolId = "artifact.write_text",
             riskLevel = RiskLevel.R1,
-            availability = ToolAvailability.IMPLEMENTED,
             requiredInputs = setOf("content")
         )
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            ToolRegistry(listOf(spec, spec))
+            ToolRegistry(
+                listOf(
+                    ToolRegistration(spec, handler()),
+                    ToolRegistration(spec, handler())
+                )
+            )
+        }
+    }
+
+    @Test
+    fun registryRejectsUnsafeBranchPrefix() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ToolRegistry(
+                listOf(
+                    ToolRegistration(
+                        ToolSpec(
+                            toolId = "github.create_pr",
+                            riskLevel = RiskLevel.R2,
+                            requiredInputs = setOf("targetBranch"),
+                            allowedBranchPrefixes = setOf("main")
+                        ),
+                        handler()
+                    )
+                )
+            )
         }
     }
 }
