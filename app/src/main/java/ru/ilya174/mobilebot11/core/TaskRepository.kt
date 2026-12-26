@@ -1,58 +1,88 @@
 package ru.ilya174.mobilebot11.core
 
 import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.UUID
 
+/**
+ * Synchronous compatibility facade over Room.
+ *
+ * Existing Activity and WorkManager call sites use synchronous operations. The database
+ * is therefore temporarily configured for main-thread access; moving these calls to
+ * asynchronous use cases is an explicit follow-up, not hidden behind this migration.
+ */
 class TaskRepository(context: Context) {
-    private val preferences = context.getSharedPreferences("mobilebot11", Context.MODE_PRIVATE)
+    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val database = TaskDatabase.getInstance(context)
+    private val dao = database.taskDao()
 
-    fun getAll(): List<AgentTask> {
-        val raw = preferences.getString(KEY_TASKS, "[]") ?: "[]"
-        return try {
-            val array = JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    array.optJSONObject(index)?.let { add(it.toTask()) }
-                }
-            }.sortedByDescending { it.createdAt }
-        } catch (_: Exception) {
-            emptyList()
-        }
+    init {
+        migrateLegacyPreferencesOnce()
     }
 
-    fun get(taskId: String): AgentTask? = getAll().firstOrNull { it.id == taskId }
+    fun getAll(): List<AgentTask> = dao.getAll()
+        .mapNotNull { AgentTaskJsonCodec.decode(it.payload) }
+        .sortedByDescending { it.createdAt }
+
+    fun get(taskId: String): AgentTask? =
+        dao.get(taskId)?.let { AgentTaskJsonCodec.decode(it.payload) }
+
+    /**
+     * Import is idempotent: a crash after the Room transaction but before the preference
+     * marker simply repeats REPLACE inserts. The source JSON is retained as a recovery copy.
+     */
+    private fun migrateLegacyPreferencesOnce() {
+        synchronized(MIGRATION_LOCK) {
+            if (preferences.getBoolean(KEY_MIGRATION_COMPLETE, false)) return
+
+            val raw = preferences.getString(KEY_TASKS, null)
+            val legacyTasks = raw?.let(AgentTaskJsonCodec::decodeList).orEmpty()
+            database.runInTransaction {
+                if (legacyTasks.isNotEmpty()) {
+                    dao.upsertAll(legacyTasks.map(::toStoredTask))
+                }
+            }
+
+            val editor = preferences.edit()
+                .putBoolean(KEY_MIGRATION_COMPLETE, true)
+            if (!raw.isNullOrBlank()) {
+                editor.putString(KEY_LEGACY_BACKUP, raw)
+            }
+            check(editor.remove(KEY_TASKS).commit()) {
+                "Не удалось зафиксировать завершение переноса старых задач"
+            }
+        }
+    }
 
     /**
      * Converts interrupted tasks and their active checkpoint into retryable failures.
      * An artifact is never considered complete until its saved URI is independently opened.
      */
     fun recoverInterruptedTasks(activeWorkTaskIds: Set<String> = emptySet()): Int {
-        val tasks = getAll()
         var recovered = 0
         val now = System.currentTimeMillis()
-        val updated = tasks.map { task ->
-            if (task.status == TaskStatus.RUNNING && task.id !in activeWorkTaskIds) {
-                recovered += 1
-                val recoveredSteps = TaskExecutionProgress.recover(task.executionSteps, now)
-                TaskStateMachine.transition(
-                    task.copy(executionSteps = recoveredSteps, updatedAt = now),
-                    TaskStatus.FAILED,
-                    error = "Работа была прервана закрытием приложения или перезапуском устройства. Можно повторить задачу."
-                )
-            } else {
-                task
+        database.runInTransaction {
+            val updated = dao.getAll().mapNotNull { row ->
+                val task = AgentTaskJsonCodec.decode(row.payload) ?: return@mapNotNull null
+                if (task.status == TaskStatus.RUNNING && task.id !in activeWorkTaskIds) {
+                    recovered += 1
+                    val recoveredSteps = TaskExecutionProgress.recover(task.executionSteps, now)
+                    TaskStateMachine.transition(
+                        task.copy(executionSteps = recoveredSteps, updatedAt = now),
+                        TaskStatus.FAILED,
+                        error = "Работа была прервана закрытием приложения или перезапуском устройства. Можно повторить задачу."
+                    )
+                } else {
+                    null
+                }
             }
+            if (updated.isNotEmpty()) dao.upsertAll(updated.map(::toStoredTask))
         }
-        if (recovered > 0) save(updated)
         return recovered
     }
 
     fun create(description: String, steps: List<String>): AgentTask {
         val now = System.currentTimeMillis()
         val task = AgentTask(
-            id = UUID.randomUUID().toString(),
+            id = java.util.UUID.randomUUID().toString(),
             description = description.trim(),
             status = TaskStatus.PLANNED,
             createdAt = now,
@@ -61,12 +91,13 @@ class TaskRepository(context: Context) {
             attemptCount = 0,
             updatedAt = now
         )
-        save(getAll() + task)
+        dao.upsert(toStoredTask(task))
         return task
     }
 
     fun update(updated: AgentTask) {
-        save(getAll().map { if (it.id == updated.id) updated.copy(updatedAt = System.currentTimeMillis()) else it })
+        if (dao.get(updated.id) == null) return
+        dao.upsert(toStoredTask(updated.copy(updatedAt = System.currentTimeMillis())))
     }
 
     fun startStep(taskId: String, index: Int): AgentTask = mutate(taskId) { task ->
@@ -88,7 +119,9 @@ class TaskRepository(context: Context) {
     }
 
     fun prepareArtifactVerification(taskId: String): AgentTask = mutate(taskId) { task ->
-        require(task.status == TaskStatus.RUNNING) { "Проверить сохранённый результат можно только у запущенной задачи" }
+        require(task.status == TaskStatus.RUNNING) {
+            "Проверить сохранённый результат можно только у запущенной задачи"
+        }
         val now = System.currentTimeMillis()
         task.copy(
             executionSteps = TaskExecutionProgress.resumeVerification(task.executionSteps, now),
@@ -98,7 +131,9 @@ class TaskRepository(context: Context) {
     }
 
     fun prepareRetry(taskId: String): AgentTask = mutate(taskId) { task ->
-        require(task.status == TaskStatus.RUNNING) { "Повтор можно подготовить только для запущенной задачи" }
+        require(task.status == TaskStatus.RUNNING) {
+            "Повтор можно подготовить только для запущенной задачи"
+        }
         val now = System.currentTimeMillis()
         task.copy(
             executionSteps = TaskExecutionProgress.resetForRetry(task.executionSteps, now),
@@ -108,94 +143,29 @@ class TaskRepository(context: Context) {
     }
 
     private fun mutate(taskId: String, transform: (AgentTask) -> AgentTask): AgentTask {
-        var result: AgentTask? = null
-        val updated = getAll().map { task ->
-            if (task.id == taskId) transform(task).also { result = it }
-            else task
+        lateinit var result: AgentTask
+        database.runInTransaction {
+            val stored = checkNotNull(dao.get(taskId)) { "Задача не найдена: $taskId" }
+            val current = checkNotNull(AgentTaskJsonCodec.decode(stored.payload)) {
+                "Не удалось прочитать сохранённую задачу: $taskId"
+            }
+            result = transform(current)
+            dao.upsert(toStoredTask(result))
         }
-        check(result != null) { "Задача не найдена: $taskId" }
-        save(updated)
-        return result!!
+        return result
     }
 
-    private fun save(tasks: List<AgentTask>) {
-        val array = JSONArray()
-        tasks.forEach { task ->
-            array.put(JSONObject().apply {
-                put("id", task.id)
-                put("description", task.description)
-                put("status", task.status.name)
-                put("createdAt", task.createdAt)
-                put("steps", JSONArray(task.steps))
-                put("error", task.error)
-                put("artifactUri", task.artifactUri)
-                put("attemptCount", task.attemptCount)
-                put("updatedAt", task.updatedAt)
-                put("executionSteps", JSONArray().apply {
-                    task.executionSteps.forEach { step ->
-                        put(JSONObject().apply {
-                            put("title", step.title)
-                            put("status", step.status.name)
-                            put("updatedAt", step.updatedAt)
-                            put("error", step.error)
-                        })
-                    }
-                })
-            })
-        }
-        check(preferences.edit().putString(KEY_TASKS, array.toString()).commit()) {
-            "Не удалось надёжно сохранить состояние задач"
-        }
-    }
-
-    private fun JSONObject.toTask(): AgentTask {
-        val stepArray = optJSONArray("steps") ?: JSONArray()
-        val steps = buildList {
-            for (index in 0 until stepArray.length()) add(stepArray.optString(index))
-        }
-        val status = runCatching { TaskStatus.valueOf(optString("status", TaskStatus.DRAFT.name)) }
-            .getOrDefault(TaskStatus.DRAFT)
-        val now = optLong("updatedAt", optLong("createdAt"))
-        val executionSteps = if (has("executionSteps")) {
-            val saved = optJSONArray("executionSteps") ?: JSONArray()
-            buildList {
-                for (index in 0 until saved.length()) {
-                    val item = saved.optJSONObject(index) ?: continue
-                    val stepStatus = runCatching {
-                        ExecutionStepStatus.valueOf(item.optString("status", ExecutionStepStatus.PENDING.name))
-                    }.getOrDefault(ExecutionStepStatus.PENDING)
-                    add(ExecutionStepProgress(
-                        item.optString("title"),
-                        stepStatus,
-                        item.optLong("updatedAt"),
-                        item.optString("error").takeIf { it.isNotBlank() && it != "null" }
-                    ))
-                }
-            }
-        } else {
-            // Backward-compatible migration for tasks saved before execution checkpoints existed.
-            val legacy = TaskExecutionProgress.initial(now)
-            when (status) {
-                TaskStatus.COMPLETED -> legacy.map { it.copy(status = ExecutionStepStatus.COMPLETED) }
-                TaskStatus.RUNNING -> TaskExecutionProgress.start(legacy, 0, now)
-                else -> legacy
-            }
-        }
-        return AgentTask(
-            id = optString("id"),
-            description = optString("description"),
-            status = status,
-            createdAt = optLong("createdAt"),
-            steps = steps,
-            error = optString("error").takeIf { it.isNotBlank() && it != "null" },
-            artifactUri = optString("artifactUri").takeIf { it.isNotBlank() && it != "null" },
-            executionSteps = executionSteps,
-            attemptCount = optInt("attemptCount", 0).coerceAtLeast(0),
-            updatedAt = now
-        )
-    }
+    private fun toStoredTask(task: AgentTask): StoredTask = StoredTask(
+        id = task.id,
+        createdAt = task.createdAt,
+        payload = AgentTaskJsonCodec.encode(task)
+    )
 
     private companion object {
+        const val PREFERENCES_NAME = "mobilebot11"
         const val KEY_TASKS = "tasks"
+        const val KEY_MIGRATION_COMPLETE = "room_task_migration_v1_complete"
+        const val KEY_LEGACY_BACKUP = "legacy_tasks_backup"
+        val MIGRATION_LOCK = Any()
     }
 }
