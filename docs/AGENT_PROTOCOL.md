@@ -45,7 +45,8 @@ JSON с версией схемы, кратким обоснованием, ша
 - Валидатор ограничивает план 20 шагами, timeout 120000 мс, число запусков шага 3 и размер сырого ответа модели 262144 байта.
 - Tool Registry хранит input contract, timeout/output limits, idempotency, branch prefixes и конкретный handler. Сейчас input — карта строковых значений с allowlist имён; типизированные поля и output schema остаются следующим шагом.
 - Policy Engine разрешает R0/R1 только при наличии handler; R2 требует отдельного approval и разрешённой рабочей ветки; R3 отклоняется.
-- Пока нет JSON decoder, подключения к LocalLlamaGateway/TaskExecutionWorker, production handlers и durable Approval store. Этот раздел описывает контракт, а не полностью включённый runtime.
+- `TaskPlanJsonDecoder` реализован как строгая граница JSON, но пока не подключён к LocalLlamaGateway/TaskExecutionWorker.
+- Production handlers и durable Approval store отсутствуют. Этот раздел описывает контракт, а не полностью включённый runtime.
 
 ## Аудит
 Событие содержит eventId, taskId, timestamp, eventType, actor, resource, outcome и redactedDetails. Секреты, Authorization headers и приватное содержимое файлов в журнал не включаются.
