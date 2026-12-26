@@ -398,6 +398,7 @@ class GitHubSync(private val context: Context) {
         sendJson(url, token, "PUT", payload)
 
     private fun sendJson(url: String, token: String, method: String, payload: JSONObject): String {
+        GitHubWriteTargetPolicy.requireAllowed(method, url, payload, BRANCH)
         val connection = openConnection(url, token, method).apply {
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -417,8 +418,14 @@ class GitHubSync(private val context: Context) {
 
     private fun openConnection(url: String, token: String, method: String): HttpURLConnection {
         val parsed = URL(url)
-        require(parsed.protocol == "https" && parsed.host.equals(API_HOST, ignoreCase = true)) {
-            "Разрешены только HTTPS-запросы к GitHub API"
+        require(
+            parsed.protocol == "https" &&
+                parsed.host.equals(API_HOST, ignoreCase = true) &&
+                parsed.port in setOf(-1, 443) &&
+                parsed.userInfo == null &&
+                parsed.ref == null
+        ) {
+            "Разрешены только канонические HTTPS-запросы к GitHub API"
         }
         return (parsed.openConnection() as HttpURLConnection).apply {
             requestMethod = method
