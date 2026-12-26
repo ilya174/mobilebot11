@@ -118,8 +118,87 @@ def require_write_access() -> tuple[str, str]:
     return token, api_key
 
 
+def _validate_write_target(method: str, endpoint: str,
+                           payload: dict[str, Any] | None, target_branch: str) -> None:
+    """Bind the declared branch to the branch actually addressed by the API request."""
+    validate_claude_branch(target_branch)
+    parsed = urllib.parse.urlsplit(endpoint)
+    if parsed.scheme or parsed.netloc or parsed.fragment:
+        raise ValueError("GitHub write endpoint must be a relative API path.")
+    path = urllib.parse.unquote(parsed.path).lstrip("/")
+    if "%" in path or "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
+        raise ValueError("GitHub write endpoint contains an unsafe path.")
+    data = payload or {}
+
+    if path == "git/refs":
+        if method.upper() != "POST":
+            raise ValueError("Git ref creation requires POST.")
+        actual = data.get("ref")
+        expected = f"refs/heads/{target_branch}"
+        if actual != expected:
+            raise ValueError("Git ref payload does not match the declared target branch.")
+        return
+
+    if path.startswith("git/refs/heads/"):
+        if method.upper() != "PATCH":
+            raise ValueError("Git ref updates require PATCH.")
+        actual = path.removeprefix("git/refs/heads/")
+        if actual != target_branch:
+            raise ValueError("Git ref endpoint does not match the declared target branch.")
+        return
+
+    if path.startswith("contents/"):
+        if method.upper() != "PUT":
+            raise ValueError("Contents writes require PUT.")
+        if data.get("branch") != target_branch:
+            raise ValueError("Contents payload does not match the declared target branch.")
+        return
+
+    if path == "pulls":
+        if method.upper() != "POST":
+            raise ValueError("Pull request creation requires POST.")
+        head = data.get("head")
+        if isinstance(head, str) and ":" in head:
+            owner, actual = head.split(":", 1)
+            if owner != "ilya174":
+                raise ValueError("Pull request head must belong to the configured repository owner.")
+        else:
+            actual = head if isinstance(head, str) else None
+        if actual != target_branch:
+            raise ValueError("Pull request head does not match the declared target branch.")
+        if data.get("base") != "main":
+            raise ValueError("Pull requests must target the protected main branch.")
+        return
+
+    # Git blobs, trees, and commits are branch-neutral intermediate objects.
+    if path in {"git/blobs", "git/trees", "git/commits"}:
+        if method.upper() != "POST":
+            raise ValueError("Git object creation requires POST.")
+        return
+
+    raise ValueError("GitHub write endpoint is not allowed.")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward authenticated GitHub requests through redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _open_github_request(request: urllib.request.Request):
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    return opener.open(request, timeout=TIMEOUT_SECONDS)
+
+
 def github_request(method: str, endpoint: str, token: str,
-                   payload: dict[str, Any] | None = None) -> Any:
+                   payload: dict[str, Any] | None = None, *,
+                   target_branch: str | None = None) -> Any:
+    """Perform a GitHub request, requiring the actual write target to match."""
+    if method.upper() not in {"GET", "HEAD"}:
+        if target_branch is None:
+            raise ValueError("Every GitHub write must declare an allowed target branch.")
+        _validate_write_target(method, endpoint, payload, target_branch)
     url = f"{GITHUB_API}/{endpoint.lstrip('/')}"
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
@@ -135,7 +214,7 @@ def github_request(method: str, endpoint: str, token: str,
         method=method,
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with _open_github_request(request) as response:
             raw = response.read(MAX_TOTAL_CHANGE_BYTES + 1024)
         return json.loads(raw.decode("utf-8")) if raw else {}
     except urllib.error.HTTPError as exc:
@@ -256,6 +335,7 @@ def create_work_branch(task_slug: str, base: str = "main") -> str:
     github_request(
         "POST", "git/refs", token,
         {"ref": f"refs/heads/{branch}", "sha": base_ref["object"]["sha"]},
+        target_branch=branch,
     )
     return f"Created branch {branch} from main."
 
@@ -296,6 +376,7 @@ def commit_file_changes(branch: str, message: str,
         blob = github_request(
             "POST", "git/blobs", token,
             {"content": content, "encoding": "utf-8"},
+            target_branch=safe_branch,
         )
         entries.append({
             "path": path, "mode": "100644", "type": "blob",
@@ -310,16 +391,19 @@ def commit_file_changes(branch: str, message: str,
     tree = github_request(
         "POST", "git/trees", token,
         {"base_tree": parent["tree"]["sha"], "tree": entries},
+        target_branch=safe_branch,
     )
     commit = github_request(
         "POST", "git/commits", token,
         {"message": message.strip(), "tree": tree["sha"], "parents": [parent_sha]},
+        target_branch=safe_branch,
     )
     github_request(
         "PATCH",
         f"git/refs/heads/{urllib.parse.quote(safe_branch, safe='/')}",
         token,
         {"sha": commit["sha"], "force": False},
+        target_branch=safe_branch,
     )
     return (
         f"Committed {len(entries)} file(s) to {safe_branch}. "
@@ -347,6 +431,7 @@ def open_pull_request(branch: str, title: str, body: str,
             "draft": bool(draft),
             "maintainer_can_modify": True,
         },
+        target_branch=safe_branch,
     )
     return f"Pull request #{result['number']}: {result['html_url']}"
 
