@@ -1,6 +1,5 @@
 package ru.ilya174.mobilebot11.agent
 
-import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
