@@ -65,9 +65,6 @@ abstract class TaskDatabase : RoomDatabase() {
                     TaskDatabase::class.java,
                     DATABASE_NAME
                 )
-                    // Transitional compatibility: the existing UI/recovery API is synchronous.
-                    // The next application-layer refactor will move repository calls off the UI thread.
-                    .allowMainThreadQueries()
                     .build()
                     .also { instance = it }
             }
