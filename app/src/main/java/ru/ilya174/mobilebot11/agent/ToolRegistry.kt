@@ -1,18 +1,18 @@
 package ru.ilya174.mobilebot11.agent
 
-enum class ToolAvailability {
-    SPECIFIED,
-    IMPLEMENTED
+data class ToolResult(val values: Map<String, String> = emptyMap())
+
+fun interface ToolHandler {
+    fun execute(input: Map<String, String>): ToolResult
 }
 
 /**
- * Declarative tool contract. A tool is not executable merely because it is listed:
- * only IMPLEMENTED entries with a real handler may pass the policy engine.
+ * Declarative tool contract. A tool is not executable merely because its specification
+ * exists: a concrete handler must be registered alongside it.
  */
 data class ToolSpec(
     val toolId: String,
     val riskLevel: RiskLevel,
-    val availability: ToolAvailability,
     val requiredInputs: Set<String>,
     val optionalInputs: Set<String> = emptySet(),
     val maxTimeoutMs: Long = TaskPlanValidator.MAX_STEP_TIMEOUT_MS,
@@ -24,14 +24,20 @@ data class ToolSpec(
         get() = requiredInputs + optionalInputs
 }
 
-class ToolRegistry(specs: Collection<ToolSpec>) {
-    private val byId: Map<String, ToolSpec>
+data class ToolRegistration(
+    val spec: ToolSpec,
+    val handler: ToolHandler? = null
+)
+
+class ToolRegistry(registrations: Collection<ToolRegistration>) {
+    private val byId: Map<String, ToolRegistration>
 
     init {
-        require(specs.map { it.toolId }.distinct().size == specs.size) {
+        require(registrations.map { it.spec.toolId }.distinct().size == registrations.size) {
             "Tool IDs must be unique"
         }
-        specs.forEach { spec ->
+        registrations.forEach { registration ->
+            val spec = registration.spec
             require(spec.toolId.matches(Regex("[a-z][a-z0-9_.-]{1,63}"))) {
                 "Invalid tool ID: ${spec.toolId}"
             }
@@ -47,11 +53,18 @@ class ToolRegistry(specs: Collection<ToolSpec>) {
             require(spec.requiredInputs.all(String::isNotBlank) && spec.optionalInputs.all(String::isNotBlank)) {
                 "Tool input names cannot be blank: ${spec.toolId}"
             }
+            require(spec.allowedBranchPrefixes.all { it.isNotBlank() && it.endsWith("/") }) {
+                "Branch allowlist entries must be non-empty prefixes ending in '/': ${spec.toolId}"
+            }
         }
-        byId = specs.associateBy { it.toolId }
+        byId = registrations.associateBy { it.spec.toolId }
     }
 
-    fun find(toolId: String): ToolSpec? = byId[toolId]
+    fun find(toolId: String): ToolSpec? = byId[toolId]?.spec
 
-    fun all(): List<ToolSpec> = byId.values.sortedBy { it.toolId }
+    fun hasHandler(toolId: String): Boolean = byId[toolId]?.handler != null
+
+    fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
+
+    fun all(): List<ToolSpec> = byId.values.map { it.spec }.sortedBy { it.toolId }
 }
