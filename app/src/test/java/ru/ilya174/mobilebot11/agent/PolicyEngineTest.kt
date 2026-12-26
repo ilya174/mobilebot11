@@ -134,6 +134,26 @@ class PolicyEngineTest {
     }
 
     @Test
+    fun registryChecksToolOutputSize() {
+        val registry = ToolRegistry(
+            listOf(
+                ToolRegistration(
+                    ToolSpec(
+                        toolId = "artifact.write_text",
+                        riskLevel = RiskLevel.R1,
+                        requiredInputs = setOf("content"),
+                        maxOutputBytes = 100L
+                    ),
+                    handler()
+                )
+            )
+        )
+        assertEquals(true, registry.isOutputSizeAllowed("artifact.write_text", 100L))
+        assertEquals(false, registry.isOutputSizeAllowed("artifact.write_text", 101L))
+        assertEquals(false, registry.isOutputSizeAllowed("missing.tool", 1L))
+    }
+
+    @Test
     fun registryRejectsDuplicateToolIds() {
         val spec = ToolSpec(
             toolId = "artifact.write_text",
