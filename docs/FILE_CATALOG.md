@@ -3,6 +3,7 @@
 ## Текущая структура
 - app/ — Android-приложение и точка входа.
 - app/src/main/java/ru/ilya174/mobilebot11/ — Kotlin-код.
+- app/src/main/java/ru/ilya174/mobilebot11/agent/ — изолированные TaskPlan v1, ToolRegistry и PolicyEngine contracts; пока не подключены к runtime.
 - app/src/main/res/ — Android-ресурсы.
 - docs/ — архитектура, протоколы, решения и инструкции.
 - .github/workflows/ — автоматические проверки.
