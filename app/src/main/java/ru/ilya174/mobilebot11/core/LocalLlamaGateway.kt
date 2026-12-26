@@ -2,7 +2,10 @@ package ru.ilya174.mobilebot11.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 
 data class GeneratedPageContent(
@@ -17,8 +20,10 @@ data class GeneratedPageContent(
  * No cloud endpoint or external host is used.
  */
 class LocalLlamaGateway(
-    private val baseUrl: String = "http://127.0.0.1:8080"
+    baseUrl: String = "http://127.0.0.1:8080"
 ) {
+    private val baseUrl = LocalLlamaGatewaySecurity.validateBaseUrl(baseUrl)
+
     private companion object { const val MAX_REFERENCE_CONTEXT_CHARS = 4200 }
 
     fun createPlan(description: String): List<String> = createPlan(description, "")
@@ -139,29 +144,89 @@ $context
     }
 
     private fun request(path: String, method: String, body: String? = null): String {
+        require(LocalLlamaGatewaySecurity.isAllowedRequest(path, method)) {
+            "Запрос к этому endpoint запрещён"
+        }
+        val bodyBytes = body?.toByteArray(Charsets.UTF_8)
+        if (bodyBytes != null && bodyBytes.size > LocalLlamaGatewaySecurity.MAX_REQUEST_BYTES) {
+            throw IllegalArgumentException("Запрос к локальной модели превышает лимит 256 KiB")
+        }
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 2500
             readTimeout = 60000
+            instanceFollowRedirects = false
+            useCaches = false
             setRequestProperty("Accept", "application/json")
-            if (body != null) {
+            setRequestProperty("Connection", "close")
+            if (bodyBytes != null) {
                 doOutput = true
+                setFixedLengthStreamingMode(bodyBytes.size)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
         }
         try {
-            if (body != null) {
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (bodyBytes != null) {
+                connection.outputStream.use { it.write(bodyBytes) }
             }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
                 throw IllegalStateException("llama.cpp ответил HTTP $code")
             }
-            return text
+            val bytes = connection.inputStream.use {
+                LocalLlamaGatewaySecurity.readLimited(it, LocalLlamaGatewaySecurity.MAX_RESPONSE_BYTES)
+            }
+            return bytes.toString(Charsets.UTF_8)
         } finally {
             connection.disconnect()
         }
+    }}
+
+
+internal object LocalLlamaGatewaySecurity {
+    const val MAX_REQUEST_BYTES = 262_144
+    const val MAX_RESPONSE_BYTES = 262_144
+
+    fun validateBaseUrl(baseUrl: String): String {
+        val uri = runCatching { URI(baseUrl) }
+            .getOrElse { throw IllegalArgumentException("Некорректный адрес локальной модели", it) }
+        val host = uri.host?.lowercase()
+        require(uri.scheme.equals("http", ignoreCase = true)) {
+            "Локальная модель должна использовать HTTP только через loopback"
+        }
+        require(host in setOf("127.0.0.1", "localhost", "::1", "[::1]")) {
+            "Разрешён только loopback endpoint локальной модели"
+        }
+        require(uri.userInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
+            "Адрес локальной модели не должен содержать credentials, query или fragment"
+        }
+        require(uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") {
+            "В base URL запрещён произвольный путь"
+        }
+        require(uri.port == -1 || uri.port in 1..65535) {
+            "Некорректный порт локальной модели"
+        }
+        return baseUrl.trimEnd('/')
+    }
+
+    fun isAllowedRequest(path: String, method: String): Boolean = when {
+        path == "/v1/models" -> method == "GET"
+        path == "/v1/chat/completions" -> method == "POST"
+        else -> false
+    }
+
+    fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
+        require(maxBytes >= 0) { "Лимит чтения не может быть отрицательным" }
+        val output = ByteArrayOutputStream(minOf(maxBytes, 8192))
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (output.size() + count > maxBytes) {
+                throw IllegalStateException("Ответ локальной модели превышает лимит 256 KiB")
+            }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 }
