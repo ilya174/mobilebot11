@@ -20,43 +20,53 @@ internal object GitHubWriteTargetPolicy {
     ) {
         if (method.uppercase() in setOf("GET", "HEAD")) return
 
-        val parsed = URL(url)
-        require(
-            parsed.protocol == "https" &&
-                parsed.host.equals("api.github.com", ignoreCase = true) &&
-                parsed.port in setOf(-1, 443) &&
-                parsed.userInfo == null &&
-                parsed.ref == null
-        ) {
-            "GitHub write rejected: only the canonical HTTPS GitHub API endpoint is allowed."
-        }
-        require(url.startsWith(API_PREFIX)) {
-            "GitHub write rejected: only the configured GitHub repository is allowed."
-        }
-
-        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
-        require(
-            !path.contains('%') &&
-                !path.contains(92.toChar()) &&
-                path.split("/").none { it.isBlank() || it == "." || it == ".." }
-        ) {
-            "GitHub write rejected: unsafe repository API path."
-        }
         val targetBranch = when {
-            path == "git/refs" -> payload.optString("ref")
+            url.endsWith("/git/refs") -> payload.optString("ref")
                 .takeIf { it.startsWith("refs/heads/") }
                 ?.removePrefix("refs/heads/")
-            path.startsWith("git/refs/heads/") ->
-                path.removePrefix("git/refs/heads/")
-            path.startsWith("contents/") -> payload.optString("branch")
-            path == "pulls" -> pullRequestHeadBranch(payload.optString("head"))
+            "/git/refs/heads/" in url -> URL(url).path
+                .removePrefix("/repos/ilya174/mobilebot11/git/refs/heads/")
+            "/contents/" in URL(url).path -> payload.optString("branch)
+            URL(url).path.endsWith("/pulls") -> pullRequestHeadBranch(payload.optString("head"))
             else -> null
         }
-        val baseBranch = if (path == "pulls") payload.optString("base") else null
+        val baseBranch = if (URL(url).path.endsWith("/pulls")) payload.optString("base") else null
 
-        require(isAllowedWriteTarget(method, path, targetBranch, baseBranch, defaultBranch)) {
-            "GitHub write rejected: method, endpoint, head, and base must match an isolated agent branch."
+        require(isAllowedRequest(method, url, targetBranch, baseBranch, defaultBranch)) {
+            "GitHub write rejected: method, endpoint, and isolated branch must match."
         }
+    }
+
+    internal fun isAllowedRequest(
+        method: String,
+        url: String,
+        targetBranch: String?,
+        baseBranch: String? = null,
+        defaultBranch: String = DEFAULT_BRANCH
+    ): Boolean {
+        val parsed = runCatching { URL(url) }.getOrNull() ?: return false
+        if (
+            parsed.protocol != "https" ||
+            !parsed.host.equals("api.github.com", ignoreCase = true) ||
+            parsed.port !in setOf(-1, 443) ||
+            parsed.userInfo != null ||
+            parsed.ref != null ||
+            !url.startsWith(API_PREFIX)
+        ) return false
+
+        val path = parsed.path.removePrefix("/repos/ilya174/mobilebot11/")
+        if (
+            !path.startsWith("git/refs") &&
+            !path.startsWith("contents/") &&
+            path != "pulls"
+        ) return false
+        if (
+            path.contains('%') ||
+            path.contains(92.toChar()) ||
+            path.split("/").any { it.isBlank() || it == "." || it == ".." }
+        ) return false
+
+        return isAllowedWriteTarget(method, path, targetBranch, baseBranch, defaultBranch)
     }
 
     internal fun pullRequestHeadBranch(head: String): String? {
