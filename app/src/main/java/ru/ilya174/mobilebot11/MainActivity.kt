@@ -111,7 +111,7 @@ class MainActivity : Activity() {
                     }
                     renderTasks(tasks)
                 }.onFailure {
-                    statusText.text = "Не удалось открыть хранилище задач: \${it.message}"
+                    statusText.text = "Не удалось открыть хранилище задач: ${it.message}"
                     addButton.isEnabled = false
                 }
             }
@@ -419,7 +419,7 @@ class MainActivity : Activity() {
                             TaskStateMachine.transition(
                                 latest,
                                 TaskStatus.FAILED,
-                                error = "Не удалось поставить повторную задачу в очередь: \${error?.message ?: "ошибка планировщика"}"
+                                error = "Не удалось поставить повторную задачу в очередь: ${error?.message ?: "ошибка планировщика"}"
                             )
                         )
                     }
@@ -430,7 +430,7 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 statusText.text = result.fold(
                     onSuccess = { "Повторная генерация добавлена в фоновую очередь." },
-                    onFailure = { "Не удалось перезапустить задачу: \${it.message}" }
+                    onFailure = { "Не удалось перезапустить задачу: ${it.message}" }
                 )
                 renderTasks(tasks)
             }
