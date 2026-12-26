@@ -66,5 +66,10 @@ class ToolRegistry(registrations: Collection<ToolRegistration>) {
 
     fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
 
+    fun isOutputSizeAllowed(toolId: String, outputBytes: Long): Boolean {
+        val spec = find(toolId) ?: return false
+        return outputBytes in 0..spec.maxOutputBytes
+    }
+
     fun all(): List<ToolSpec> = byId.values.map { it.spec }.sortedBy { it.toolId }
 }
