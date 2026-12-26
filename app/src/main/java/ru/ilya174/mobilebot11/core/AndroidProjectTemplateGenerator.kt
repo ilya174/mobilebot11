@@ -364,6 +364,7 @@ object AndroidProjectTemplateGenerator {
                 private val stock = mutableListOf<StockItem>()
                 private lateinit var preferences: android.content.SharedPreferences
                 private lateinit var itemsView: LinearLayout
+                private var loadError = false
 
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
@@ -403,6 +404,9 @@ object AndroidProjectTemplateGenerator {
                                     stock.add(StockItem(name, quantity))
                                 }
                                 saveItems()
+                                loadError = false
+                                nameInput.error = null
+                                quantityInput.error = null
                                 nameInput.text.clear()
                                 quantityInput.setText("1")
                                 renderItems()
@@ -441,7 +445,11 @@ object AndroidProjectTemplateGenerator {
                         }
                     }.onFailure {
                         stock.clear()
-                        preferences.edit().putString("items", "[]").apply()
+                        loadError = true
+                        // Preserve malformed source data for manual recovery instead of overwriting it.
+                        preferences.getString("items", null)?.let { raw ->
+                            preferences.edit().putString("items_corrupt_backup", raw).apply()
+                        }
                     }
                 }
 
@@ -455,6 +463,13 @@ object AndroidProjectTemplateGenerator {
 
                 private fun renderItems() {
                     itemsView.removeAllViews()
+                    if (loadError) {
+                        itemsView.addView(TextView(this).apply {
+                            text = "Не удалось прочитать сохранённые данные. Исходная запись сохранена в резервной копии."
+                            textSize = 14f
+                            setPadding(8, 12, 8, 12)
+                        })
+                    }
                     if (stock.isEmpty()) {
                         itemsView.addView(TextView(this).apply {
                             text = "Список товаров пока пуст"

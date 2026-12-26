@@ -87,6 +87,16 @@ class TaskRepository(context: Context) {
         ))
     }
 
+    fun prepareArtifactVerification(taskId: String): AgentTask = mutate(taskId) { task ->
+        require(task.status == TaskStatus.RUNNING) { "Проверить сохранённый результат можно только у запущенной задачи" }
+        val now = System.currentTimeMillis()
+        task.copy(
+            executionSteps = TaskExecutionProgress.resumeVerification(task.executionSteps, now),
+            attemptCount = task.attemptCount + 1,
+            updatedAt = now
+        )
+    }
+
     fun prepareRetry(taskId: String): AgentTask = mutate(taskId) { task ->
         require(task.status == TaskStatus.RUNNING) { "Повтор можно подготовить только для запущенной задачи" }
         val now = System.currentTimeMillis()

@@ -115,6 +115,19 @@ class AndroidProjectTemplateGeneratorTest {
     }
 
     @Test
+    fun inventoryTemplatePreservesCorruptDataAndClearsValidationErrors() {
+        val project = AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "inventory"))
+        val activity = project.files.single { it.path.endsWith("MainActivity.kt") }.content
+
+        assertTrue(activity.contains("nameInput.error = null"))
+        assertTrue(activity.contains("quantityInput.error = null"))
+        assertTrue(activity.contains("loadError = false"))
+        assertTrue(activity.contains("items_corrupt_backup"))
+        assertTrue(activity.contains("Исходная запись сохранена в резервной копии"))
+        assertFalse(activity.contains("putString(\"items\", \"[]\")"))
+    }
+
+    @Test
     fun rejectsUnknownTemplateId() {
         assertThrows(IllegalArgumentException::class.java) {
             AndroidProjectTemplateGenerator.generate(validSpec.copy(templateId = "arbitrary-code"))
