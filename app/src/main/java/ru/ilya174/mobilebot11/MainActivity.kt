@@ -74,6 +74,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.rgb(16, 32, 51)
         window.navigationBarColor = Color.rgb(16, 32, 51)
         renderScreen()
+        addButton.isEnabled = false
         renderTasks()
         val observer = Observer<List<WorkInfo>> { renderTasks() }
         workInfoObserver = observer
@@ -85,26 +86,34 @@ class MainActivity : Activity() {
 
     private fun recoverTasksWithoutScheduledWork() {
         executor.execute {
-            repository = TaskRepository(applicationContext)
-            val activeWorkIds = repository.getAll()
-                .filter { it.status == TaskStatus.RUNNING }
-                .mapNotNull { task ->
-                    val hasActiveWork = runCatching {
-                        WorkManager.getInstance(applicationContext)
-                            .getWorkInfosForUniqueWork(TaskWorkScheduler.uniqueName(task.id))
-                            .get(10, TimeUnit.SECONDS)
-                            .any { !it.state.isFinished }
-                    }.getOrElse { true }
-                    if (hasActiveWork) task.id else null
-                }.toSet()
-            val recovered = repository.recoverInterruptedTasks(activeWorkIds)
-            val tasks = repository.getAll()
+            val result = runCatching {
+                repository = TaskRepository(applicationContext)
+                val activeWorkIds = repository.getAll()
+                    .filter { it.status == TaskStatus.RUNNING }
+                    .mapNotNull { task ->
+                        val hasActiveWork = runCatching {
+                            WorkManager.getInstance(applicationContext)
+                                .getWorkInfosForUniqueWork(TaskWorkScheduler.uniqueName(task.id))
+                                .get(10, TimeUnit.SECONDS)
+                                .any { !it.state.isFinished }
+                        }.getOrElse { true }
+                        if (hasActiveWork) task.id else null
+                    }.toSet()
+                val recovered = repository.recoverInterruptedTasks(activeWorkIds)
+                recovered to repository.getAll()
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (recovered > 0) {
-                    statusText.text = "Восстановлено прерванных задач без фонового задания: $recovered. Их можно повторить."
+                result.onSuccess { (recovered, tasks) ->
+                    addButton.isEnabled = true
+                    if (recovered > 0) {
+                        statusText.text = "Восстановлено прерванных задач без фонового задания: $recovered. Их можно повторить."
+                    }
+                    renderTasks(tasks)
+                }.onFailure {
+                    statusText.text = "Не удалось открыть хранилище задач: \${it.message}"
+                    addButton.isEnabled = false
                 }
-                renderTasks(tasks)
             }
         }
     }
@@ -341,11 +350,11 @@ class MainActivity : Activity() {
                         TaskStateMachine.transition(
                             latest,
                             TaskStatus.FAILED,
-                            error = "Не удалось поставить задачу в фоновую очередь: \${error.message ?: "ошибка планировщика"}"
+                            error = "Не удалось поставить задачу в фоновую очередь: ${error.message ?: "ошибка планировщика"}"
                         )
                     )
                 }
-                "Не удалось запустить фоновую задачу: \${error.message}"
+                "Не удалось запустить фоновую задачу: ${error.message}"
             }
             val tasks = repository.getAll()
             runOnUiThread {
@@ -393,37 +402,33 @@ class MainActivity : Activity() {
         }
         statusText.text = "Подготавливаю повторный запуск…"
         executor.execute {
-            val current = repository.get(task.id) ?: task
-            val prepared = runCatching {
+            val result = runCatching {
+                val current = repository.get(task.id) ?: task
                 val planned = TaskStateMachine.transition(current, TaskStatus.PLANNED)
                 val running = TaskStateMachine.transition(planned, TaskStatus.RUNNING)
                 repository.update(running)
                 repository.prepareRetry(task.id)
-                running
+                TaskWorkScheduler.enqueue(applicationContext, task.id)
             }
-            val enqueueResult = prepared.fold(
-                onSuccess = { running ->
+            if (result.isFailure) {
+                val error = result.exceptionOrNull()
+                val latest = runCatching { repository.get(task.id) }.getOrNull()
+                if (latest?.status == TaskStatus.RUNNING) {
                     runCatching {
-                        TaskWorkScheduler.enqueue(applicationContext, task.id)
-                    }.onFailure { error ->
-                        val latest = repository.get(task.id) ?: running
-                        if (latest.status == TaskStatus.RUNNING) {
-                            repository.update(
-                                TaskStateMachine.transition(
-                                    latest,
-                                    TaskStatus.FAILED,
-                                    error = "Не удалось поставить повторную задачу в очередь: \${error.message ?: "ошибка планировщика"}"
-                                )
+                        repository.update(
+                            TaskStateMachine.transition(
+                                latest,
+                                TaskStatus.FAILED,
+                                error = "Не удалось поставить повторную задачу в очередь: \${error?.message ?: "ошибка планировщика"}"
                             )
-                        }
+                        )
                     }
-                },
-                onFailure = { it }
-            )
-            val tasks = repository.getAll()
+                }
+            }
+            val tasks = runCatching { repository.getAll() }.getOrDefault(emptyList())
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = enqueueResult.fold(
+                statusText.text = result.fold(
                     onSuccess = { "Повторная генерация добавлена в фоновую очередь." },
                     onFailure = { "Не удалось перезапустить задачу: \${it.message}" }
                 )
@@ -760,7 +765,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess(::renderTasks)
-                    .onFailure { statusText.text = "Не удалось загрузить задачи: \${it.message}" }
+                    .onFailure { statusText.text = "Не удалось загрузить задачи: ${it.message}" }
             }
         }
     }
