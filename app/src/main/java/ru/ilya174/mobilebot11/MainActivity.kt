@@ -300,6 +300,7 @@ class MainActivity : Activity() {
             val result = runCatching { localModel.createPlan(description, referenceContext) }
             val usedModel = result.isSuccess
             val steps = result.getOrElse { planner.createPlan(description) }
+            if (isFinishing || isDestroyed) return@execute
             val created = repository.create(description, steps)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -334,32 +335,36 @@ class MainActivity : Activity() {
     private fun enqueueArtifactTask(task: AgentTask, message: String) {
         statusText.text = message
         executor.execute {
-            val current = repository.get(task.id) ?: task
-            val running = if (current.status == TaskStatus.PLANNED) {
-                TaskStateMachine.transition(current, TaskStatus.RUNNING).also(repository::update)
-            } else {
-                current
-            }
-            val enqueueResult = runCatching {
+            val result = runCatching {
+                val current = repository.get(task.id) ?: task
+                val running = if (current.status == TaskStatus.PLANNED) {
+                    TaskStateMachine.transition(current, TaskStatus.RUNNING).also(repository::update)
+                } else {
+                    current
+                }
                 TaskWorkScheduler.enqueue(applicationContext, running.id)
             }
-            val errorMessage = enqueueResult.exceptionOrNull()?.let { error ->
-                val latest = repository.get(task.id) ?: running
-                if (latest.status == TaskStatus.RUNNING) {
-                    repository.update(
-                        TaskStateMachine.transition(
-                            latest,
-                            TaskStatus.FAILED,
-                            error = "Не удалось поставить задачу в фоновую очередь: ${error.message ?: "ошибка планировщика"}"
+            if (result.isFailure) {
+                val latest = runCatching { repository.get(task.id) }.getOrNull()
+                if (latest?.status == TaskStatus.RUNNING) {
+                    runCatching {
+                        repository.update(
+                            TaskStateMachine.transition(
+                                latest,
+                                TaskStatus.FAILED,
+                                error = "Не удалось поставить задачу в фоновую очередь: ${result.exceptionOrNull()?.message ?: "ошибка планировщика"}"
+                            )
                         )
-                    )
+                    }
                 }
-                "Не удалось запустить фоновую задачу: ${error.message}"
             }
-            val tasks = repository.getAll()
+            val tasks = runCatching { repository.getAll() }.getOrDefault(emptyList())
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = errorMessage ?: message
+                statusText.text = result.fold(
+                    onSuccess = { message },
+                    onFailure = { "Не удалось запустить фоновую задачу: ${it.message}" }
+                )
                 renderTasks(tasks)
             }
         }
