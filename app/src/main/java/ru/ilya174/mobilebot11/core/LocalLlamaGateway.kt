@@ -24,7 +24,10 @@ class LocalLlamaGateway(
 ) {
     private val baseUrl = LocalLlamaGatewaySecurity.validateBaseUrl(baseUrl)
 
-    private companion object { const val MAX_REFERENCE_CONTEXT_CHARS = 4200 }
+    private companion object {
+        const val MAX_REFERENCE_CONTEXT_CHARS = 4200
+        const val MAX_TASK_DESCRIPTION_CHARS = 8000
+    }
 
     fun createPlan(description: String): List<String> = createPlan(description, "")
 
@@ -41,7 +44,7 @@ class LocalLlamaGateway(
             ).put(
                 JSONObject()
                     .put("role", "user")
-                    .put("content", buildPlanPrompt(description, referenceContext))
+                    .put("content", buildPlanPrompt(description.take(MAX_TASK_DESCRIPTION_CHARS), referenceContext))
             ))
         }
 
@@ -191,7 +194,7 @@ internal object LocalLlamaGatewaySecurity {
         val uri = runCatching { URI(baseUrl) }
             .getOrElse { throw IllegalArgumentException("Некорректный адрес локальной модели", it) }
         val host = uri.host?.lowercase()
-        require(uri.scheme.equals("http", ignoreCase = true)) {
+        require(uri.scheme?.equals("http", ignoreCase = true) == true) {
             "Локальная модель должна использовать HTTP только через loopback"
         }
         require(host in setOf("127.0.0.1", "localhost", "::1", "[::1]")) {
