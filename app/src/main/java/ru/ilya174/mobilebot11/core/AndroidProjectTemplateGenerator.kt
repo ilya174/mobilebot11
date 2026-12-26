@@ -471,7 +471,7 @@ object AndroidProjectTemplateGenerator {
                             setPadding(0, 6, 0, 6)
                         }
                         val label = TextView(this).apply {
-                            text = "${item.name}\nКоличество: ${item.quantity}"
+                            text = "${'$'}{item.name}\nКоличество: ${'$'}{item.quantity}"
                             textSize = 16f
                         }
                         row.addView(label, LinearLayout.LayoutParams(
