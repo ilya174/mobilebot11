@@ -33,7 +33,8 @@ class LocalLlamaGatewaySecurityTest {
             "http://localhost.attacker.example:8080",
             "http://127.0.0.1.attacker.example:8080",
             "ftp://127.0.0.1:8080",
-            "http://0.0.0.0:8080"
+            "http://0.0.0.0:8080",
+            "127.0.0.1:8080"
         ).forEach { address ->
             assertThrows(IllegalArgumentException::class.java) {
                 LocalLlamaGatewaySecurity.validateBaseUrl(address)
@@ -62,6 +63,17 @@ class LocalLlamaGatewaySecurityTest {
         assertFalse(LocalLlamaGatewaySecurity.isAllowedRequest("/v1/models", "POST"))
         assertFalse(LocalLlamaGatewaySecurity.isAllowedRequest("/v1/chat/completions", "GET"))
         assertFalse(LocalLlamaGatewaySecurity.isAllowedRequest("/admin", "GET"))
+    }
+
+    @Test
+    fun validatesRequestBodySizeBoundary() {
+        LocalLlamaGatewaySecurity.validateRequestSize(LocalLlamaGatewaySecurity.MAX_REQUEST_BYTES)
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalLlamaGatewaySecurity.validateRequestSize(LocalLlamaGatewaySecurity.MAX_REQUEST_BYTES + 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            LocalLlamaGatewaySecurity.validateRequestSize(-1)
+        }
     }
 
     @Test
