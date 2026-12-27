@@ -120,9 +120,14 @@ class AgentExecutionGate(
         plan: TaskPlanV1,
         step: AgentStepV1,
         context: ExecutionContext,
+        taskState: AgentTaskState,
+        stepState: AgentStepState,
         userConfirmedExactAction: Boolean,
         ttlMs: Long = DEFAULT_APPROVAL_TTL_MS
     ): ApprovalRecord {
+        require(taskState == AgentTaskState.AWAITING_APPROVAL && stepState == AgentStepState.AWAITING_APPROVAL) {
+            "Подтверждение можно запросить только для задачи и шага в состоянии AWAITING_APPROVAL"
+        }
         require(userConfirmedExactAction) { "Подтверждение пользователя обязательно" }
         require(ttlMs in 1..MAX_APPROVAL_TTL_MS) { "Недопустимый срок действия подтверждения" }
         val decision = policyEngine.evaluate(step)
@@ -154,6 +159,8 @@ class AgentExecutionGate(
         plan: TaskPlanV1,
         step: AgentStepV1,
         context: ExecutionContext,
+        taskState: AgentTaskState,
+        stepState: AgentStepState,
         approvalId: String? = null
     ): GatedExecutionResult {
         val timestamp = now()
@@ -168,6 +175,9 @@ class AgentExecutionGate(
         }
 
         if (plan.steps.none { it == step }) return deny("Шаг отсутствует в исходном плане")
+        if (taskState != AgentTaskState.RUNNING || stepState != AgentStepState.READY) {
+            return deny("Исполнение возможно только для задачи RUNNING и шага READY")
+        }
         val decision = policyEngine.evaluate(step)
         when (decision) {
             is PolicyDecision.Denied -> return deny(decision.reason)
