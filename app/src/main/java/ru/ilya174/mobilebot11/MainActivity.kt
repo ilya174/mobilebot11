@@ -290,17 +290,17 @@ class MainActivity : Activity() {
         addButton.isEnabled = false
         statusText.text = "Пробую составить план локальной нейросетью…"
         executor.execute {
-            val isHtmlTask = !AndroidProjectRequestParser.isAndroidProjectRequest(description) &&
-                !taskExecutor.canCreatePdf(description) &&
-                !taskExecutor.canCreateXlsx(description) &&
-                !taskExecutor.canCreateDocx(description) &&
-                taskExecutor.canCreateHtml(description)
-            val result = if (isHtmlTask) null else runCatching { localModel.createPlan(description) }
+            val isAgentArtifactTask = !AndroidProjectRequestParser.isAndroidProjectRequest(description) &&
+                (taskExecutor.canCreatePdf(description) ||
+                    taskExecutor.canCreateXlsx(description) ||
+                    taskExecutor.canCreateDocx(description) ||
+                    taskExecutor.canCreateHtml(description))
+            val result = if (isAgentArtifactTask) null else runCatching { localModel.createPlan(description) }
             val usedModel = result?.isSuccess == true
             val steps = result?.getOrElse { planner.createPlan(description) } ?: listOf(
                 "Agent Core: структурированное планирование",
-                "Генерация HTML-проекта через проверенный инструмент",
-                "Проверка и сохранение ZIP-архива"
+                "Выполнение проверенного инструмента создания файла",
+                "Независимая проверка и сохранение результата"
             )
             if (isFinishing || isDestroyed) return@execute
             val created = repository.create(description, steps)
@@ -309,7 +309,7 @@ class MainActivity : Activity() {
                 taskInput.text.clear()
                 addButton.isEnabled = true
                 val plannerStatus = when {
-                    isHtmlTask -> "HTML-задача передана Agent Core для структурированного планирования и выполнения"
+                    isAgentArtifactTask -> "Задача создания файла передана Agent Core для структурированного планирования и выполнения"
                     usedModel -> "План создан локальной моделью llama.cpp"
                     else -> "llama.cpp недоступен — использован встроенный шаблонный план"
                 }
