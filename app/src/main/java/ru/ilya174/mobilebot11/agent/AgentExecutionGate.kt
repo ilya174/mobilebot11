@@ -95,6 +95,12 @@ fun interface AuditSink {
     fun append(event: AuditEvent)
 }
 
+/** Durable lifecycle, approval and audit boundary required by Agent Core execution. */
+interface AgentLifecycleStore : AgentStateStore, ApprovalStore, AuditSink {
+    fun transitionTask(taskId: String, target: AgentTaskState, planHash: String, now: Long)
+    fun transitionStep(taskId: String, stepId: String, target: AgentStepState, now: Long)
+}
+
 data class ExecutionContext(
     /** Stable identity such as "file:workspace/index.html" or "branch:agent/task". */
     val resourceId: String,
