@@ -48,6 +48,12 @@ interface TaskDao {
 
 @Dao
 interface AgentRuntimeDao {
+    @Query("SELECT * FROM agent_runtime_steps WHERE stepKey = :stepKey LIMIT 1")
+    fun getRuntimeStep(stepKey: String): StoredAgentRuntimeStep?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertRuntimeStep(step: StoredAgentRuntimeStep)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insertApproval(approval: StoredAgentApproval)
 
@@ -71,7 +77,7 @@ interface AgentRuntimeDao {
 }
 
 @Database(
-    entities = [StoredTask::class, StoredAgentRuntimeTask::class, StoredAgentApproval::class, StoredAgentAuditEvent::class],
+    entities = [StoredTask::class, StoredAgentRuntimeTask::class, StoredAgentRuntimeStep::class, StoredAgentApproval::class, StoredAgentAuditEvent::class],
     version = 2,
     exportSchema = false
 )
@@ -88,7 +94,11 @@ abstract class TaskDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS agent_runtime_tasks (taskId TEXT NOT NULL, state TEXT NOT NULL, planHash TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(taskId))"
                 )
                 database.execSQL(
-                    "CREATE TABLE IF NOT EXISTS agent_approvals (approvalId TEXT NOT NULL, taskId TEXT NOT NULL, stepId TEXT NOT NULL, planHash TEXT NOT NULL, resourceFingerprint TEXT NOT NULL, policyVersion TEXT NOT NULL, expiresAt INTEGER NOT NULL, consumedAt INTEGER, revokedAt INTEGER, PRIMARY KEY(approvalId))"
+                    "CREATE TABLE IF NOT EXISTS agent_runtime_steps (stepKey TEXT NOT NULL, taskId TEXT NOT NULL, stepId TEXT NOT NULL, state TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(stepKey))"
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_agent_runtime_steps_taskId ON agent_runtime_steps(taskId)")
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS agent_approvals (approvalId TEXT NOT NULL, taskId TEXT NOT NULL, stepId TEXT NOT NULL, planHash TEXT NOT NULL, resourceId TEXT NOT NULL, resourceFingerprint TEXT NOT NULL, policyVersion TEXT NOT NULL, expiresAt INTEGER NOT NULL, consumedAt INTEGER, revokedAt INTEGER, PRIMARY KEY(approvalId))"
                 )
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_agent_approvals_taskId ON agent_approvals(taskId)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_agent_approvals_expiresAt ON agent_approvals(expiresAt)")
