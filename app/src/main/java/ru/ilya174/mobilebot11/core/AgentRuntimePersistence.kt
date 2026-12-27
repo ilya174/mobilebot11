@@ -71,6 +71,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
         taskId: String,
         stepId: String,
         planHash: String,
+        resourceId: String,
         resourceFingerprint: String,
         policyVersion: String,
         now: Long
