@@ -51,6 +51,7 @@ data class ApprovalRecord(
     val taskId: String,
     val stepId: String,
     val planHash: String,
+    val resourceId: String,
     val resourceFingerprint: String,
     val policyVersion: String,
     val expiresAt: Long,
@@ -78,6 +79,7 @@ interface ApprovalStore {
         taskId: String,
         stepId: String,
         planHash: String,
+        resourceId: String,
         resourceFingerprint: String,
         policyVersion: String,
         now: Long
@@ -89,7 +91,9 @@ fun interface AuditSink {
 }
 
 data class ExecutionContext(
-    /** SHA-256 of the exact file content, branch head, or other mutable target snapshot. */
+    /** Stable identity such as "file:workspace/index.html" or "branch:agent/task". */
+    val resourceId: String,
+    /** SHA-256 of exact file content, branch head, or other mutable target snapshot. */
     val resourceFingerprint: String
 )
 
@@ -132,6 +136,7 @@ class AgentExecutionGate(
             taskId = plan.taskId,
             stepId = step.stepId,
             planHash = hashPlan(plan),
+            resourceId = context.resourceId,
             resourceFingerprint = context.resourceFingerprint,
             policyVersion = AGENT_POLICY_VERSION,
             expiresAt = issuedAt + ttlMs
@@ -173,6 +178,7 @@ class AgentExecutionGate(
                     taskId = plan.taskId,
                     stepId = step.stepId,
                     planHash = planHash,
+                    resourceId = context.resourceId,
                     resourceFingerprint = context.resourceFingerprint,
                     policyVersion = AGENT_POLICY_VERSION,
                     now = timestamp
