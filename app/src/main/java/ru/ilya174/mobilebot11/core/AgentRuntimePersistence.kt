@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import ru.ilya174.mobilebot11.agent.AgentLifecycle
+import ru.ilya174.mobilebot11.agent.AgentStateStore
 import ru.ilya174.mobilebot11.agent.AgentTaskState
 import ru.ilya174.mobilebot11.agent.AgentStepState
 import ru.ilya174.mobilebot11.agent.ApprovalRecord
@@ -58,7 +59,7 @@ data class StoredAgentAuditEvent(
 )
 
 /** Room-backed, durable approval and append-only audit storage. */
-class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
+class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink, AgentStateStore {
     private val database = TaskDatabase.getInstance(context)
     private val dao = database.agentRuntimeDao()
 
@@ -107,7 +108,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
         }
     }
 
-    fun state(taskId: String): AgentTaskState? =
+    override fun taskState(taskId: String): AgentTaskState? =
         dao.getRuntimeTask(taskId)?.let { AgentTaskState.valueOf(it.state) }
 
     fun transitionStep(taskId: String, stepId: String, target: AgentStepState, now: Long) {
@@ -124,7 +125,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
         }
     }
 
-    fun stepState(taskId: String, stepId: String): AgentStepState? =
+    override fun stepState(taskId: String, stepId: String): AgentStepState? =
         dao.getRuntimeStep("$taskId::$stepId")?.let { AgentStepState.valueOf(it.state) }
 
     fun auditEvents(taskId: String): List<AuditEvent> =
