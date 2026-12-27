@@ -1,25 +1,24 @@
 package ru.ilya174.mobilebot11.agent
 
 /**
- * Only declarative contracts live here. No handler is registered in this stage,
- * so PolicyEngine must deny execution until the permission/state stage and a
- * reviewed local implementation are added.
+ * Agent tool contracts are shared by planning and execution. Planning receives
+ * the same schema without handlers; execution receives only reviewed handlers.
  */
 object AgentToolCatalog {
-    fun planningRegistry(): ToolRegistry = ToolRegistry(
-        listOf(
-            ToolRegistration(
-                spec = ToolSpec(
-                    toolId = "workspace.create_html",
-                    riskLevel = RiskLevel.R1,
-                    requiredInputs = setOf("description"),
-                    optionalInputs = setOf("fileName"),
-                    maxTimeoutMs = 30_000L,
-                    maxOutputBytes = 1_048_576L,
-                    idempotent = true
-                ),
-                handler = null
-            )
-        )
+    private fun htmlRegistration(handler: ToolHandler? = null) = ToolRegistration(
+        spec = ToolSpec(
+            toolId = "workspace.create_html",
+            riskLevel = RiskLevel.R1,
+            requiredInputs = setOf("description"),
+            maxTimeoutMs = 120_000L,
+            maxOutputBytes = 1_048_576L,
+            idempotent = true
+        ),
+        handler = handler
     )
+
+    fun planningRegistry(): ToolRegistry = ToolRegistry(listOf(htmlRegistration()))
+
+    fun htmlExecutionRegistry(handler: ToolHandler): ToolRegistry =
+        ToolRegistry(listOf(htmlRegistration(handler)))
 }
