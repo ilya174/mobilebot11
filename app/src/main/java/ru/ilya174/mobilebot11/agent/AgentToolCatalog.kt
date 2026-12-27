@@ -9,6 +9,7 @@ object AgentToolCatalog {
     const val DOCX_TOOL_ID = "workspace.create_docx"
     const val PDF_TOOL_ID = "workspace.create_pdf"
     const val XLSX_TOOL_ID = "workspace.create_xlsx"
+    const val GITHUB_CREATE_PULL_REQUEST_TOOL_ID = "github.create_pull_request"
 
     private val specs = listOf(
         spec(HTML_TOOL_ID),
@@ -34,4 +35,21 @@ object AgentToolCatalog {
             ?: throw IllegalArgumentException("Неизвестный локальный инструмент: $toolId")
         return ToolRegistry(listOf(ToolRegistration(contract, handler)))
     }
+
+    /** External GitHub writes are isolated from the default local-artifact planner. */
+    fun githubPublishPlanningRegistry(): ToolRegistry =
+        ToolRegistry(listOf(ToolRegistration(githubPublishSpec())))
+
+    fun githubPublishExecutionRegistry(handler: ToolHandler): ToolRegistry =
+        ToolRegistry(listOf(ToolRegistration(githubPublishSpec(), handler)))
+
+    private fun githubPublishSpec() = ToolSpec(
+        toolId = GITHUB_CREATE_PULL_REQUEST_TOOL_ID,
+        riskLevel = RiskLevel.R2,
+        requiredInputs = setOf("targetBranch", "path"),
+        maxTimeoutMs = 120_000L,
+        maxOutputBytes = 4096L,
+        idempotent = false,
+        allowedBranchPrefixes = setOf("agent/")
+    )
 }
