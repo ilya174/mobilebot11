@@ -24,9 +24,9 @@ data class ToolSpec(
         get() = requiredInputs + optionalInputs
 }
 
-data class ToolRegistration(
+class ToolRegistration(
     val spec: ToolSpec,
-    val handler: ToolHandler? = null
+    internal val handler: ToolHandler? = null
 )
 
 class ToolRegistry(registrations: Collection<ToolRegistration>) {
