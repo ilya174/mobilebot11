@@ -116,6 +116,63 @@ def test_github_request_rejects_unsafe_write_targets_before_network(method, bran
         urlopen.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "operation",
+    ["create_work_branch", "commit_file_changes", "open_pull_request"],
+)
+def test_public_write_tools_are_disabled_without_authentication(monkeypatch, operation):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("CLAUDE_GITHUB_GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("MCP_API_KEY", raising=False)
+    monkeypatch.delenv("CLAUDE_GITHUB_MCP_API_KEY", raising=False)
+
+    with patch("server.github_request") as request:
+        with pytest.raises(PermissionError):
+            if operation == "create_work_branch":
+                server.create_work_branch("unauthenticated-test")
+            elif operation == "commit_file_changes":
+                server.commit_file_changes(
+                    "claude/unauthenticated-test",
+                    "test unauthenticated write",
+                    [{"path": "docs/test.md", "content": "no write"}],
+                )
+            else:
+                server.open_pull_request(
+                    "claude/unauthenticated-test",
+                    "Unauthenticated write test",
+                    "Must be rejected",
+                )
+        request.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["create_work_branch", "commit_file_changes", "open_pull_request"],
+)
+def test_public_write_tools_require_api_key_even_with_github_token(monkeypatch, operation):
+    monkeypatch.setenv("GITHUB_TOKEN", "placeholder-token")
+    monkeypatch.delenv("MCP_API_KEY", raising=False)
+    monkeypatch.delenv("CLAUDE_GITHUB_MCP_API_KEY", raising=False)
+
+    with patch("server.github_request") as request:
+        with pytest.raises(PermissionError):
+            if operation == "create_work_branch":
+                server.create_work_branch("unauthenticated-test")
+            elif operation == "commit_file_changes":
+                server.commit_file_changes(
+                    "claude/unauthenticated-test",
+                    "test missing api key",
+                    [{"path": "docs/test.md", "content": "no write"}],
+                )
+            else:
+                server.open_pull_request(
+                    "claude/unauthenticated-test",
+                    "Missing API key test",
+                    "Must be rejected",
+                )
+        request.assert_not_called()
+
+
 def test_github_request_allows_a_valid_claude_branch():
     class FakeResponse:
         def __enter__(self):
