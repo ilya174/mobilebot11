@@ -11,6 +11,9 @@ class AgentCoreArtifactExecutor(
     private val store: AgentLifecycleStore,
     private val createPlan: (description: String, taskId: String, registry: ToolRegistry) -> TaskPlanV1,
     private val createArtifact: (description: String) -> String,
+    private val persistArtifact: ((artifactUri: String) -> Unit)? = null,
+    private val loadSavedPlan: ((taskId: String, registry: ToolRegistry) -> TaskPlanV1?)? = null,
+    private val persistPlan: ((TaskPlanV1) -> Unit)? = null,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     fun execute(description: String, taskId: String): String {
@@ -26,10 +29,12 @@ class AgentCoreArtifactExecutor(
             }
             val artifactUri = createArtifact(requestedDescription)
             require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла" }
+            persistArtifact?.invoke(artifactUri)
             ToolResult(mapOf("artifactUri" to artifactUri))
         })
 
-        val plan = createPlan(description, taskId, registry)
+        val savedPlan = loadSavedPlan?.invoke(taskId, registry)
+        val plan = savedPlan ?: createPlan(description, taskId, registry)
         TaskPlanValidator.validate(plan, taskId, registry)
         require(plan.steps.size == 1) { "Задача создания файла должна содержать ровно один исполняемый шаг" }
         val step = plan.steps.single()
@@ -37,6 +42,7 @@ class AgentCoreArtifactExecutor(
         require(step.input["description"] == description) {
             "План не сохранил исходное задание пользователя без изменений"
         }
+        if (savedPlan == null) persistPlan?.invoke(plan)
 
         val planHash = AgentExecutionGate.hashPlan(plan)
         prepareTask(taskId, planHash)
@@ -136,5 +142,63 @@ class AgentCoreArtifactExecutor(
 
     companion object {
         const val MAX_DESCRIPTION_CHARS = 2_000
+
+        /** Completes Agent Core checkpoints only after the worker independently opens the saved artifact. */
+        fun completeRecoveredArtifact(
+            store: AgentLifecycleStore,
+            plan: TaskPlanV1,
+            now: () -> Long = System::currentTimeMillis
+        ) {
+            require(plan.steps.size == 1) { "Сохранённый план содержит недопустимое число шагов" }
+            val planHash = AgentExecutionGate.hashPlan(plan)
+            val step = plan.steps.single()
+
+            when (store.stepState(plan.taskId, step.stepId)) {
+                null -> store.transitionStep(plan.taskId, step.stepId, AgentStepState.PENDING, now())
+                AgentStepState.FAILED -> store.transitionStep(plan.taskId, step.stepId, AgentStepState.PENDING, now())
+                AgentStepState.PENDING -> Unit
+                AgentStepState.AWAITING_APPROVAL, AgentStepState.BLOCKED ->
+                    throw IllegalStateException("Сохранённый шаг Agent Core заблокирован")
+                AgentStepState.READY, AgentStepState.RUNNING, AgentStepState.COMPLETED -> Unit
+            }
+            if (store.stepState(plan.taskId, step.stepId) == AgentStepState.PENDING) {
+                store.transitionStep(plan.taskId, step.stepId, AgentStepState.READY, now())
+            }
+            if (store.stepState(plan.taskId, step.stepId) == AgentStepState.READY) {
+                store.transitionStep(plan.taskId, step.stepId, AgentStepState.RUNNING, now())
+            }
+            if (store.stepState(plan.taskId, step.stepId) == AgentStepState.RUNNING) {
+                store.transitionStep(plan.taskId, step.stepId, AgentStepState.COMPLETED, now())
+            }
+
+            when (store.taskState(plan.taskId)) {
+                null -> throw IllegalStateException("Состояние задачи Agent Core отсутствует")
+                AgentTaskState.DRAFT -> {
+                    store.transitionTask(plan.taskId, AgentTaskState.PLANNED, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.READY, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.RUNNING, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.COMPLETED, planHash, now())
+                }
+                AgentTaskState.PLANNED -> {
+                    store.transitionTask(plan.taskId, AgentTaskState.READY, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.RUNNING, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.COMPLETED, planHash, now())
+                }
+                AgentTaskState.READY -> {
+                    store.transitionTask(plan.taskId, AgentTaskState.RUNNING, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.COMPLETED, planHash, now())
+                }
+                AgentTaskState.RUNNING -> store.transitionTask(plan.taskId, AgentTaskState.COMPLETED, planHash, now())
+                AgentTaskState.FAILED -> {
+                    store.transitionTask(plan.taskId, AgentTaskState.PLANNED, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.READY, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.RUNNING, planHash, now())
+                    store.transitionTask(plan.taskId, AgentTaskState.COMPLETED, planHash, now())
+                }
+                AgentTaskState.COMPLETED -> Unit
+                AgentTaskState.AWAITING_APPROVAL, AgentTaskState.BLOCKED ->
+                    throw IllegalStateException("Задача Agent Core заблокирована и не может быть восстановлена автоматически")
+            }
+        }
     }
 }

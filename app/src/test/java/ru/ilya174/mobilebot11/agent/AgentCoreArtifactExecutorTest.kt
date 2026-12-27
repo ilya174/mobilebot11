@@ -122,6 +122,70 @@ class AgentCoreArtifactExecutorTest {
     }
 
     @Test
+    fun retryRestoresPersistedPlanInsteadOfCallingPlannerAgain() {
+        val store = MemoryStore()
+        var persistedPlan: String? = null
+        var plannerCalls = 0
+        val taskId = "persisted-plan-retry"
+        val description = "Создай DOCX"
+
+        val firstAttempt = AgentCoreArtifactExecutor(
+            toolId = AgentToolCatalog.DOCX_TOOL_ID,
+            store = store,
+            createPlan = { request, id, registry ->
+                plannerCalls += 1
+                plan(request, id, registry, AgentToolCatalog.DOCX_TOOL_ID)
+            },
+            createArtifact = { throw IllegalStateException("process stopped after planning") },
+            persistPlan = { persistedPlan = TaskPlanJsonCodec.encode(it) },
+            now = { 5_000L }
+        )
+        assertThrows(IllegalStateException::class.java) {
+            firstAttempt.execute(description, taskId)
+        }
+        assertTrue(!persistedPlan.isNullOrBlank())
+        assertEquals(1, plannerCalls)
+
+        val resumedAttempt = AgentCoreArtifactExecutor(
+            toolId = AgentToolCatalog.DOCX_TOOL_ID,
+            store = store,
+            createPlan = { _, _, _ -> throw AssertionError("planner must not run after a saved plan is restored") },
+            createArtifact = { "content://downloads/restored.docx" },
+            loadSavedPlan = { id, registry ->
+                TaskPlanJsonCodec.decodeAndValidate(requireNotNull(persistedPlan), id, registry)
+            },
+            persistPlan = { throw AssertionError("restored plan must not be persisted again") },
+            now = { 6_000L }
+        )
+
+        assertEquals("content://downloads/restored.docx", resumedAttempt.execute(description, taskId))
+        assertEquals(1, plannerCalls)
+        assertEquals(AgentTaskState.COMPLETED, store.taskState(taskId))
+    }
+
+    @Test
+    fun verifiedSavedArtifactCompletesInterruptedAgentCoreCheckpoints() {
+        val store = MemoryStore()
+        val taskId = "verified-artifact-recovery"
+        val toolId = AgentToolCatalog.PDF_TOOL_ID
+        val registry = AgentToolCatalog.executionRegistry(toolId, ToolHandler { ToolResult() })
+        val plan = plan("Создай PDF", taskId, registry, toolId)
+        val hash = AgentExecutionGate.hashPlan(plan)
+
+        store.transitionTask(taskId, AgentTaskState.DRAFT, hash, 1L)
+        store.transitionTask(taskId, AgentTaskState.PLANNED, hash, 2L)
+        store.transitionTask(taskId, AgentTaskState.READY, hash, 3L)
+        store.transitionTask(taskId, AgentTaskState.RUNNING, hash, 4L)
+        store.transitionStep(taskId, "artifact-step", AgentStepState.PENDING, 5L)
+        store.transitionStep(taskId, "artifact-step", AgentStepState.READY, 6L)
+
+        AgentCoreArtifactExecutor.completeRecoveredArtifact(store, plan) { 7L }
+
+        assertEquals(AgentTaskState.COMPLETED, store.taskState(taskId))
+        assertEquals(AgentStepState.COMPLETED, store.stepState(taskId, "artifact-step"))
+    }
+
+    @Test
     fun documentGeneratorFailureIsAuditedAndFailsTheAgentTask() {
         val store = MemoryStore()
         val executor = AgentCoreArtifactExecutor(
