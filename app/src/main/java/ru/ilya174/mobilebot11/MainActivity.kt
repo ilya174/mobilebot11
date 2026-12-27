@@ -447,31 +447,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun submitAndroidBuild(task: AgentTask) {
-        val token = runCatching { githubTokenStore.read() }.getOrNull()
-        if (token.isNullOrBlank()) {
-            statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
-            return
-        }
-        statusText.text = "Отправляю безопасный запрос на облачную сборку APK…"
-        executor.execute {
-            val result = runCatching {
-                GitHubSync(this).submitAndroidBuildRequest(task.id, task.description, token)
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = result.fold(
-                    onSuccess = { branch ->
-                        androidBuildRequestStore.save(task.id, branch)
-                        renderTasks()
-                        "Запрос принят GitHub. Ветка: $branch. Сборка запустится автоматически; APK появится в Actions после успешной проверки."
-                    },
-                    onFailure = { "Не удалось отправить запрос на сборку: ${it.message}" }
-                )
-            }
-        }
-    }
-
     private fun checkAndroidBuild(task: AgentTask) {
         val token = runCatching { githubTokenStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
@@ -532,61 +507,72 @@ class MainActivity : Activity() {
         val targetBranch = "agent/artifact-$safeId-$timestamp"
         val path = "artifacts/$safeId.$extension"
 
-        AlertDialog.Builder(this)
-            .setTitle("Подтвердить точную запись в GitHub")
-            .setMessage(
-                "Файл: $path\nРабочая ветка: $targetBranch\nЦелевая ветка PR: main\n\n" +
-                    "Agent Core проверит план, привяжет одноразовое подтверждение к этой ветке и отпечатку файла, " +
-                    "затем создаст Pull Request. В main запись не выполняется. Автоматического слияния не будет."
-            )
-            .setPositiveButton("Подтвердить запись и PR") { _, _ ->
-                statusText.text = "Проверяю план Agent Core и готовлю отдельную ветку GitHub…"
-                executor.execute {
-                    val result = runCatching {
-                        val task = repository.get(taskId)
-                            ?: throw IllegalStateException("Исходная задача не найдена")
-                        val fingerprint = calculateArtifactFingerprint(uri)
-                        val runtimeTaskId = "github-$safeId-$timestamp"
-                        AgentCoreGitHubPublishExecutor(
-                            store = RoomAgentRuntimeStore(applicationContext),
-                            createPlan = { planDescription, id, registry ->
-                                LocalLlamaGateway().createStructuredPlan(planDescription, id, registry)
-                            },
-                            publish = { approvedBranch, approvedPath ->
-                                require(approvedBranch == targetBranch && approvedPath == path) {
-                                    "Цель публикации изменилась после подтверждения"
-                                }
-                                GitHubSync(applicationContext).uploadArtifact(
-                                    uri = uri,
-                                    taskId = taskId,
-                                    token = token,
-                                    extension = extension,
-                                    targetBranch = approvedBranch,
-                                    expectedFingerprint = fingerprint
+        statusText.text = "Сначала фиксирую SHA-256 выбранного файла…"
+        executor.execute {
+            val fingerprintResult = runCatching { calculateArtifactFingerprint(uri) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val fingerprint = fingerprintResult.getOrElse {
+                    statusText.text = "Не удалось проверить файл: ${it.message}"
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Подтвердить точную запись в GitHub")
+                    .setMessage(
+                        "Файл: $path\nРабочая ветка: $targetBranch\nЦелевая ветка PR: main\n" +
+                            "SHA-256 файла:\n$fingerprint\n\n" +
+                            "Agent Core проверит план и привяжет одноразовое подтверждение к этой ветке " +
+                            "и этому содержимому. После подтверждения файл будет повторно хеширован. " +
+                            "В main запись не выполняется. Автоматического слияния не будет."
+                    )
+                    .setPositiveButton("Подтвердить запись и PR") { _, _ ->
+                        statusText.text = "Проверяю план Agent Core и готовлю отдельную ветку GitHub…"
+                        executor.execute {
+                            val result = runCatching {
+                                val task = repository.get(taskId)
+                                    ?: throw IllegalStateException("Исходная задача не найдена")
+                                val runtimeTaskId = "github-$safeId-$timestamp"
+                                AgentCoreGitHubPublishExecutor(
+                                    store = RoomAgentRuntimeStore(applicationContext),
+                                    createPlan = { planDescription, id, registry ->
+                                        LocalLlamaGateway().createStructuredPlan(planDescription, id, registry)
+                                    },
+                                    publish = { approvedBranch, approvedPath ->
+                                        require(approvedBranch == targetBranch && approvedPath == path) {
+                                            "Цель публикации изменилась после подтверждения"
+                                        }
+                                        GitHubSync(applicationContext).uploadArtifact(
+                                            uri = uri,
+                                            taskId = taskId,
+                                            token = token,
+                                            extension = extension,
+                                            targetBranch = approvedBranch,
+                                            expectedFingerprint = fingerprint
+                                        )
+                                    }
+                                ).execute(
+                                    description = task.description,
+                                    taskId = runtimeTaskId,
+                                    targetBranch = targetBranch,
+                                    path = path,
+                                    artifactFingerprint = fingerprint,
+                                    userConfirmedExactAction = true
                                 )
                             }
-                        ).execute(
-                            description = task.description,
-                            taskId = runtimeTaskId,
-                            targetBranch = targetBranch,
-                            path = path,
-                            artifactFingerprint = fingerprint,
-                            userConfirmedExactAction = true
-                        )
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                statusText.text = result.fold(
+                                    onSuccess = { "Agent Core создал Pull Request: $it" },
+                                    onFailure = { "Публикация через Agent Core отклонена или не выполнена: ${it.message}" }
+                                )
+                            }
+                        }
                     }
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        statusText.text = result.fold(
-                            onSuccess = { "Agent Core создал Pull Request: $it" },
-                            onFailure = { "Публикация через Agent Core отклонена или не выполнена: ${it.message}" }
-                        )
-                    }
-                }
+                    .setNegativeButton("Отмена", null)
+                    .show()
             }
-            .setNegativeButton("Отмена", null)
-            .show()
+        }
     }
-
     private fun calculateArtifactFingerprint(uri: Uri): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val input = contentResolver.openInputStream(uri)
@@ -922,16 +908,6 @@ class MainActivity : Activity() {
                             setOnClickListener { checkAndroidBuild(task) }
                         })
                     }
-                    card.addView(Button(this).apply {
-                        text = "Собрать APK в облаке"
-                        setOnClickListener {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Запустить облачную сборку?")
-                                .setMessage("В GitHub будет отправлено только проверенное описание Android-проекта. Исходники, Gradle-скрипты и команды с телефона не загружаются. GitHub соберёт APK из выбранного безопасного шаблона: стартовый экран, счётчик, заметки, список задач или калькулятор.")
-                                .setPositiveButton("Запустить сборку") { _, _ -> submitAndroidBuild(task) }
-                                .setNegativeButton("Отмена", null)
-                                .show()
-                        }
                     })
                 }
                 card.addView(Button(this).apply {
