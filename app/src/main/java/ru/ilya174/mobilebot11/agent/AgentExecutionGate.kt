@@ -194,12 +194,22 @@ class AgentExecutionGate(
                     now = timestamp
                 )
                 if (!consumed) return deny("Подтверждение отсутствует, истекло, отозвано, изменилось или уже использовано")
+                audit.append(AuditEvent(
+                    taskId = plan.taskId, stepId = step.stepId, toolId = step.toolId,
+                    eventType = "APPROVAL_CONSUMED", decision = "ALLOW",
+                    planHash = planHash, timestamp = now()
+                ))
             }
             PolicyDecision.Allowed -> Unit
         }
 
         // Handler lookup is deliberately after every policy and approval check.
         val handler = registry.handler(step.toolId) ?: return deny("Исполнитель инструмента отсутствует")
+        audit.append(AuditEvent(
+            taskId = plan.taskId, stepId = step.stepId, toolId = step.toolId,
+            eventType = "TOOL_STARTED", decision = "ALLOW",
+            planHash = planHash, timestamp = now()
+        ))
         return try {
             val output = handler.execute(step.input)
             audit.append(AuditEvent(
