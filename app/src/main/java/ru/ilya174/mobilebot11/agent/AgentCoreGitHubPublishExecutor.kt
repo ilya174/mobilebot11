@@ -25,16 +25,7 @@ class AgentCoreGitHubPublishExecutor(
         require(path.matches(ARTIFACT_PATH)) { "Недопустимый путь публикуемого файла" }
         require(artifactFingerprint.matches(Regex("[a-f0-9]{64}"))) { "Некорректный отпечаток файла" }
 
-        val spec = ToolSpec(
-            toolId = TOOL_ID,
-            riskLevel = RiskLevel.R2,
-            requiredInputs = setOf("targetBranch", "path"),
-            maxTimeoutMs = 120_000L,
-            maxOutputBytes = 4096L,
-            idempotent = false,
-            allowedBranchPrefixes = setOf("agent/")
-        )
-        val planningRegistry = ToolRegistry(listOf(ToolRegistration(spec)))
+        val planningRegistry = AgentToolCatalog.githubPublishPlanningRegistry()
         val planDescription = buildString {
             append(description)
             append("\n\nПодготовь единственный шаг публикации результата в GitHub.")
@@ -58,7 +49,7 @@ class AgentCoreGitHubPublishExecutor(
             resourceId = "branch:$targetBranch",
             resourceFingerprint = artifactFingerprint
         )
-        val executionRegistry = ToolRegistry(listOf(ToolRegistration(spec, ToolHandler { input ->
+        val executionRegistry = AgentToolCatalog.githubPublishExecutionRegistry(ToolHandler { input ->
             require(input["targetBranch"] == targetBranch && input["path"] == path) {
                 "Входные данные публикации изменились после подтверждения"
             }
@@ -67,7 +58,7 @@ class AgentCoreGitHubPublishExecutor(
                 "GitHub не вернул безопасную ссылку на Pull Request"
             }
             ToolResult(mapOf("pullRequestUrl" to pullRequestUrl))
-        })))
+        })
         val gate = AgentExecutionGate(
             registry = executionRegistry,
             policyEngine = PolicyEngine(executionRegistry),
@@ -110,7 +101,7 @@ class AgentCoreGitHubPublishExecutor(
     }
 
     companion object {
-        const val TOOL_ID = "github.create_pull_request"
+        const val TOOL_ID = AgentToolCatalog.GITHUB_CREATE_PULL_REQUEST_TOOL_ID
         private const val MAX_DESCRIPTION_CHARS = 8_000
         private val TARGET_BRANCH = Regex("agent/artifact-[A-Za-z0-9_-]{1,80}-[0-9]{10,16}")
         private val ARTIFACT_PATH = Regex("artifacts/[A-Za-z0-9_-]{1,80}\\.(html|zip|docx|pdf|xlsx)")
