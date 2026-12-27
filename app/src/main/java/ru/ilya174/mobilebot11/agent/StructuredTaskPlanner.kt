@@ -21,7 +21,7 @@ class StructuredTaskPlanner(
         val exampleSpec = registry.all().firstOrNull()
             ?: throw IllegalArgumentException("Каталог инструментов пуст")
         val exampleInputs = exampleSpec.requiredInputs.sorted().joinToString(", ") { key ->
-            "\\\"$key\\\": \\"<точное значение $key из задания>\\\""
+            "\"$key\": \"<точное значение $key из задания>\""
         }
         val toolContracts = registry.all().joinToString("\n") { spec ->
             "- toolId: ${spec.toolId}; riskLevel: ${spec.riskLevel.name}; " +
