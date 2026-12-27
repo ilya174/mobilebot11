@@ -1,6 +1,7 @@
 package ru.ilya174.mobilebot11.core
 
-import ru.ilya174.mobilebot11.agent.AgentCoreHtmlExecutor
+import ru.ilya174.mobilebot11.agent.AgentCoreArtifactExecutor
+import ru.ilya174.mobilebot11.agent.AgentToolCatalog
 import android.content.Context
 import android.net.Uri
 import androidx.work.Worker
@@ -101,6 +102,20 @@ class TaskExecutionWorker(
         )
     }
 
+    private fun executeAgentArtifact(
+        toolId: String,
+        taskId: String,
+        description: String,
+        createArtifact: (String) -> String
+    ): String = AgentCoreArtifactExecutor(
+        toolId = toolId,
+        store = RoomAgentRuntimeStore(applicationContext),
+        createPlan = { request, id, registry ->
+            LocalLlamaGateway().createStructuredPlan(request, id, registry)
+        },
+        createArtifact = createArtifact
+    ).execute(description, taskId)
+
     private fun createArtifact(taskId: String, description: String): String {
         val taskExecutor = TaskExecutor(applicationContext)
         return when {
@@ -108,13 +123,19 @@ class TaskExecutionWorker(
                 AndroidProjectTaskRunner(applicationContext).generate(description).artifactUri
 
             taskExecutor.canCreatePdf(description) ->
-                PdfArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(AgentToolCatalog.PDF_TOOL_ID, taskId, description) {
+                    PdfArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateXlsx(description) ->
-                XlsxArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(AgentToolCatalog.XLSX_TOOL_ID, taskId, description) {
+                    XlsxArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateDocx(description) ->
-                DocxArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(AgentToolCatalog.DOCX_TOOL_ID, taskId, description) {
+                    DocxArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateHtml(description) -> {
                 val token = runCatching { GitHubTokenStore(applicationContext).read() }.getOrNull()
@@ -123,16 +144,10 @@ class TaskExecutionWorker(
                         GitHubReferenceResearch().collect(description, token).promptContext
                     }.getOrDefault("")
                 }
-                AgentCoreHtmlExecutor(
-                    store = RoomAgentRuntimeStore(applicationContext),
-                    createPlan = { request, id, registry ->
-                        LocalLlamaGateway().createStructuredPlan(request, id, registry)
-                    },
-                    createArtifact = { request ->
-                        val project = LocalProjectGenerator().generate(request, referenceContext)
-                        ProjectArchiveWriter(applicationContext).createArchive(project)
-                    }
-                ).execute(description, taskId)
+                executeAgentArtifact(AgentToolCatalog.HTML_TOOL_ID, taskId, description) { request ->
+                    val project = LocalProjectGenerator().generate(request, referenceContext)
+                    ProjectArchiveWriter(applicationContext).createArchive(project)
+                }
             }
 
             else -> throw IllegalArgumentException("Этот тип задачи пока не поддерживается фоновым исполнителем.")
