@@ -152,7 +152,7 @@ class TaskExecutionWorker(
         loadSavedPlan = { id, registry ->
             val savedTask = repository.get(id)
             val rawPlan = savedTask?.agentPlanJson
-            if (rawPlan.isNullOrBlank()) {
+            if (savedTask == null || rawPlan.isNullOrBlank()) {
                 null
             } else {
                 val savedPlan = TaskPlanJsonCodec.decodeAndValidate(rawPlan, id, registry)
