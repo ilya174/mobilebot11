@@ -25,7 +25,7 @@ class TaskPlanJsonCodecTest {
             AgentStepV1(
                 stepId = "step-1",
                 toolId = "workspace.create_docx",
-                input = mapOf("description" to "Создай документ", "extra" to "значение"),
+                input = mapOf("description" to "Создай документ"),
                 riskLevel = RiskLevel.R1,
                 timeoutMs = 30_000L,
                 idempotencyKey = "persisted-key-1",
