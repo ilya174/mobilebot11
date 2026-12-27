@@ -73,7 +73,8 @@ class AgentExecutionGateTest {
             ToolHandler { calls.incrementAndGet(); ToolResult() }
         )))
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, states, AuditSink { events += it }, { now.get().toLong() })
-        assertFalse(r2Gate.execute(plan(r2), r2, context).executed)
+        val branchContext = ExecutionContext("branch:agent/task", "sha256:branch-head")
+        assertFalse(r2Gate.execute(plan(r2), r2, branchContext).executed)
         assertEquals(0, calls.get())
 
         val r3 = AgentStepV1("step-1", "os.shell", mapOf("command" to "echo unsafe"),
@@ -96,17 +97,18 @@ class AgentExecutionGateTest {
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, states,
             AuditSink { synchronized(events) { events += it } }, { now.get().toLong() })
         val originalPlan = plan(r2)
+        val branchContext = ExecutionContext("branch:agent/task", "sha256:branch-head")
         states.task = AgentTaskState.AWAITING_APPROVAL
         states.step = AgentStepState.AWAITING_APPROVAL
-        val approval = r2Gate.issueApproval(originalPlan, r2, context, userConfirmedExactAction = true)
+        val approval = r2Gate.issueApproval(originalPlan, r2, branchContext, userConfirmedExactAction = true)
         states.task = AgentTaskState.RUNNING
         states.step = AgentStepState.READY
 
         val changedPlan = originalPlan.copy(createdAt = 101L)
-        assertFalse(r2Gate.execute(changedPlan, r2, context, approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("file:workspace/index.html", "sha256:file-after"), approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/other", "sha256:file-before"), approval.approvalId).executed)
-        assertTrue(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(changedPlan, r2, branchContext, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/task", "sha256:branch-head-after"), approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/other", "sha256:branch-head"), approval.approvalId).executed)
+        assertTrue(r2Gate.execute(originalPlan, r2, branchContext, approval.approvalId).executed)
         assertFalse(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
         assertEquals(1, calls.get())
     }
@@ -119,13 +121,14 @@ class AgentExecutionGateTest {
             ToolHandler { calls.incrementAndGet(); ToolResult() }
         )))
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, states, AuditSink { events += it }, { now.get().toLong() })
+        val branchContext = ExecutionContext("branch:agent/task", "sha256:branch-head")
         states.task = AgentTaskState.AWAITING_APPROVAL
         states.step = AgentStepState.AWAITING_APPROVAL
-        val approval = r2Gate.issueApproval(plan(r2), r2, context, true, ttlMs = 10L)
+        val approval = r2Gate.issueApproval(plan(r2), r2, branchContext, true, ttlMs = 10L)
         states.task = AgentTaskState.RUNNING
         states.step = AgentStepState.READY
         now.set(1_011)
-        assertFalse(r2Gate.execute(plan(r2), r2, context, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(plan(r2), r2, branchContext, approval.approvalId).executed)
         assertEquals(0, calls.get())
     }
 
