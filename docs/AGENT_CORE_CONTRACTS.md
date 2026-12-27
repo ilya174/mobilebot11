@@ -34,8 +34,22 @@
 
 ## Текущее ограничение
 
-`LocalLlamaGateway.createStructuredPlan` уже вызывает `StructuredTaskPlanner` и строгий decoder, но этот путь ещё не подключён к `MainActivity`/`TaskExecutionWorker`. Legacy free-text planner продолжает использоваться существующим UI. `AgentToolCatalog` содержит только декларативный `workspace.create_html` без handler; `PolicyEngine` обязан отклонить его исполнение. Реальных production handlers, Approval store, AuditEvent и dispatcher пока нет. Нельзя заявлять о полной автономности или о том, что все существующие legacy действия уже проходят через Agent Core.
+`LocalLlamaGateway.createStructuredPlan` уже вызывает `StructuredTaskPlanner` и строгий decoder, но этот путь ещё не подключён к `MainActivity`/`TaskExecutionWorker`. Legacy free-text planner продолжает использоваться существующим UI. `AgentToolCatalog` содержит только декларативный `workspace.create_html` без handler; `PolicyEngine` отклоняет его исполнение. Room-backed Approval store, AuditEvent и AgentExecutionGate добавлены на этапе 3, но production handlers ещё не зарегистрированы. Нельзя заявлять о полной автономности или о том, что все существующие legacy действия уже проходят через Agent Core.
 
 ## Проверки
 
 Unit-тесты покрывают строгий JSON syntax, версию/привязку плана, дубли, лимиты, неизвестные инструменты, downgrade риска, схему входов, metadata binding, отсутствие handler и fail-closed поведение R2/R3.
+
+
+## Stage 3 — lifecycle, approvals and audit boundary
+
+- `AgentLifecycle` defines explicit task and step transition matrices; invalid transitions fail closed.
+- `AgentExecutionGate` is the only public Agent Core dispatch entry point. It reads task `RUNNING` and step `READY` from the persisted `AgentStateStore`, evaluates `PolicyEngine`, then consumes an exact one-time approval when policy requires it, and only then retrieves the internal handler.
+- Approval records bind task ID, step ID, canonical SHA-256 plan hash, resource identity (file path or branch), resource fingerprint (content hash or branch head), policy version and expiry. Consumption is atomic and one-time in Room.
+- R2 is blocked without a matching approval. R3 remains denied even if an approval is presented; it is not an executable class in this stage.
+- Audit events are stored append-only for policy denials, approval issuance/consumption, tool start, success and failure. Audit writes occur before dispatch for tool start.
+- Room migration 1→2 creates durable task/step state, approval and audit tables.
+
+### Stage 3 limits
+
+The new runtime is not wired into MainActivity or TaskExecutionWorker yet. No production handler is registered; no HTML file is created. Test-only handlers exercise the gate. Approval issuance currently accepts an explicit confirmation signal from its caller; a user-facing confirmation screen/flow is not connected. R3 remains disabled. GitHub publication remains deferred.
