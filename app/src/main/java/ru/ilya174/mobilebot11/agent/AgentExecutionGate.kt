@@ -140,6 +140,7 @@ class AgentExecutionGate(
             "Подтверждение нельзя выпустить для действия без статуса RequiresApproval"
         }
         require(plan.steps.any { it == step }) { "Шаг не принадлежит указанному плану" }
+        require(contextMatchesStep(step, context)) { "Контекст подтверждения не совпадает с целью шага" }
         val issuedAt = now()
         val record = ApprovalRecord(
             approvalId = UUID.randomUUID().toString(),
@@ -178,6 +179,7 @@ class AgentExecutionGate(
         }
 
         if (plan.steps.none { it == step }) return deny("Шаг отсутствует в исходном плане")
+        if (!contextMatchesStep(step, context)) return deny("Контекст выполнения не совпадает с целью шага")
         if (states.taskState(plan.taskId) != AgentTaskState.RUNNING ||
             states.stepState(plan.taskId, step.stepId) != AgentStepState.READY) {
             return deny("Исполнение возможно только для задачи RUNNING и шага READY")
@@ -231,6 +233,14 @@ class AgentExecutionGate(
             ))
             GatedExecutionResult(false, "ERROR", reason)
         }
+    }
+
+    private fun contextMatchesStep(step: AgentStepV1, context: ExecutionContext): Boolean {
+        val targetBranch = step.input["targetBranch"]
+        if (targetBranch != null) return context.resourceId == "branch:$targetBranch"
+        val targetPath = step.input["path"] ?: step.input["filePath"]
+        if (targetPath != null) return context.resourceId == "file:$targetPath"
+        return context.resourceId.isNotBlank() && context.resourceFingerprint.isNotBlank()
     }
 
     companion object {
