@@ -19,6 +19,8 @@ import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
+import ru.ilya174.mobilebot11.agent.AgentCoreGitHubPublishExecutor
+import ru.ilya174.mobilebot11.core.RoomAgentRuntimeStore
 import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.GitHubRepositoryExplorer
@@ -42,6 +44,7 @@ import ru.ilya174.mobilebot11.core.TaskWorkScheduler
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 
 class MainActivity : Activity() {
     private lateinit var taskInput: EditText
@@ -290,26 +293,28 @@ class MainActivity : Activity() {
         addButton.isEnabled = false
         statusText.text = "Пробую составить план локальной нейросетью…"
         executor.execute {
-            val referenceResearch = if (taskExecutor.canCreateHtml(description)) {
-                val token = runCatching { githubTokenStore.read() }.getOrNull()
-                if (token.isNullOrBlank()) null else {
-                    runCatching { GitHubReferenceResearch().collect(description, token) }.getOrNull()
-                }
-            } else null
-            val referenceContext = referenceResearch?.promptContext.orEmpty()
-            val result = runCatching { localModel.createPlan(description, referenceContext) }
-            val usedModel = result.isSuccess
-            val steps = result.getOrElse { planner.createPlan(description) }
+            val isAgentArtifactTask = !AndroidProjectRequestParser.isAndroidProjectRequest(description) &&
+                (taskExecutor.canCreatePdf(description) ||
+                    taskExecutor.canCreateXlsx(description) ||
+                    taskExecutor.canCreateDocx(description) ||
+                    taskExecutor.canCreateHtml(description))
+            val result = if (isAgentArtifactTask) null else runCatching { localModel.createPlan(description) }
+            val usedModel = result?.isSuccess == true
+            val steps = result?.getOrElse { planner.createPlan(description) } ?: listOf(
+                "Agent Core: структурированное планирование",
+                "Выполнение проверенного инструмента создания файла",
+                "Независимая проверка и сохранение результата"
+            )
             if (isFinishing || isDestroyed) return@execute
             val created = repository.create(description, steps)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 taskInput.text.clear()
                 addButton.isEnabled = true
-                val plannerStatus = if (usedModel) {
-                    "План создан локальной моделью llama.cpp"
-                } else {
-                    "llama.cpp недоступен — использован встроенный шаблонный план"
+                val plannerStatus = when {
+                    isAgentArtifactTask -> "Задача создания файла передана Agent Core для структурированного планирования и выполнения"
+                    usedModel -> "План создан локальной моделью llama.cpp"
+                    else -> "llama.cpp недоступен — использован встроенный шаблонный план"
                 }
 
                 when {
@@ -318,7 +323,7 @@ class MainActivity : Activity() {
                     taskExecutor.canCreatePdf(description) ->
                         executePdfArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateHtml(description) ->
-                        executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
+                        executeHtmlProject(created, description, plannerStatus)
                     taskExecutor.canCreateXlsx(description) ->
                         executeXlsxArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateDocx(description) ->
@@ -442,31 +447,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun submitAndroidBuild(task: AgentTask) {
-        val token = runCatching { githubTokenStore.read() }.getOrNull()
-        if (token.isNullOrBlank()) {
-            statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
-            return
-        }
-        statusText.text = "Отправляю безопасный запрос на облачную сборку APK…"
-        executor.execute {
-            val result = runCatching {
-                GitHubSync(this).submitAndroidBuildRequest(task.id, task.description, token)
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = result.fold(
-                    onSuccess = { branch ->
-                        androidBuildRequestStore.save(task.id, branch)
-                        renderTasks()
-                        "Запрос принят GitHub. Ветка: $branch. Сборка запустится автоматически; APK появится в Actions после успешной проверки."
-                    },
-                    onFailure = { "Не удалось отправить запрос на сборку: ${it.message}" }
-                )
-            }
-        }
-    }
-
     private fun checkAndroidBuild(task: AgentTask) {
         val token = runCatching { githubTokenStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
@@ -513,27 +493,102 @@ class MainActivity : Activity() {
             statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
             return
         }
-        statusText.text = "Отправляю файл результата в GitHub…"
+        val uri = Uri.parse(artifactUri)
+        val extension = when (contentResolver.getType(uri)) {
+            "application/zip" -> "zip"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+            "application/pdf" -> "pdf"
+            else -> "html"
+        }
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
+            .ifBlank { "task" }
+        val timestamp = System.currentTimeMillis()
+        val targetBranch = "agent/artifact-$safeId-$timestamp"
+        val path = "artifacts/$safeId.$extension"
+
+        statusText.text = "Сначала фиксирую SHA-256 выбранного файла…"
         executor.execute {
-            val result = runCatching {
-                GitHubSync(this).uploadArtifact(
-                    Uri.parse(artifactUri), taskId, token,
-                    extension = when (contentResolver.getType(Uri.parse(artifactUri))) {
-                        "application/zip" -> "zip"
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
-                        else -> "html"
-                    }
-                )
-            }
+            val fingerprintResult = runCatching { calculateArtifactFingerprint(uri) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = result.fold(
-                    onSuccess = { "Файл отправлен в GitHub: $it" },
-                    onFailure = { "Ошибка синхронизации: ${it.message}" }
-                )
+                val fingerprint = fingerprintResult.getOrElse {
+                    statusText.text = "Не удалось проверить файл: ${it.message}"
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Подтвердить точную запись в GitHub")
+                    .setMessage(
+                        "Файл: $path\nРабочая ветка: $targetBranch\nЦелевая ветка PR: main\n" +
+                            "SHA-256 файла:\n$fingerprint\n\n" +
+                            "Agent Core проверит план и привяжет одноразовое подтверждение к этой ветке " +
+                            "и этому содержимому. После подтверждения файл будет повторно хеширован. " +
+                            "В main запись не выполняется. Автоматического слияния не будет."
+                    )
+                    .setPositiveButton("Подтвердить запись и PR") { _, _ ->
+                        statusText.text = "Проверяю план Agent Core и готовлю отдельную ветку GitHub…"
+                        executor.execute {
+                            val result = runCatching {
+                                val task = repository.get(taskId)
+                                    ?: throw IllegalStateException("Исходная задача не найдена")
+                                val runtimeTaskId = "github-$safeId-$timestamp"
+                                AgentCoreGitHubPublishExecutor(
+                                    store = RoomAgentRuntimeStore(applicationContext),
+                                    createPlan = { planDescription, id, registry ->
+                                        LocalLlamaGateway().createStructuredPlan(planDescription, id, registry)
+                                    },
+                                    publish = { approvedBranch, approvedPath ->
+                                        require(approvedBranch == targetBranch && approvedPath == path) {
+                                            "Цель публикации изменилась после подтверждения"
+                                        }
+                                        GitHubSync(applicationContext).uploadArtifact(
+                                            uri = uri,
+                                            taskId = taskId,
+                                            token = token,
+                                            extension = extension,
+                                            targetBranch = approvedBranch,
+                                            expectedFingerprint = fingerprint
+                                        )
+                                    }
+                                ).execute(
+                                    description = task.description,
+                                    taskId = runtimeTaskId,
+                                    targetBranch = targetBranch,
+                                    path = path,
+                                    artifactFingerprint = fingerprint,
+                                    userConfirmedExactAction = true
+                                )
+                            }
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                statusText.text = result.fold(
+                                    onSuccess = { "Agent Core создал Pull Request: $it" },
+                                    onFailure = { "Публикация через Agent Core отклонена или не выполнена: ${it.message}" }
+                                )
+                            }
+                        }
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
             }
         }
+    }
+    private fun calculateArtifactFingerprint(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Не удалось открыть файл для проверки")
+        input.use { stream ->
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 5 * 1024 * 1024) { "Файл превышает лимит публикации 5 МБ" }
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun searchGithubRepositories() {
@@ -853,17 +908,6 @@ class MainActivity : Activity() {
                             setOnClickListener { checkAndroidBuild(task) }
                         })
                     }
-                    card.addView(Button(this).apply {
-                        text = "Собрать APK в облаке"
-                        setOnClickListener {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Запустить облачную сборку?")
-                                .setMessage("В GitHub будет отправлено только проверенное описание Android-проекта. Исходники, Gradle-скрипты и команды с телефона не загружаются. GitHub соберёт APK из выбранного безопасного шаблона: стартовый экран, счётчик, заметки, список задач или калькулятор.")
-                                .setPositiveButton("Запустить сборку") { _, _ -> submitAndroidBuild(task) }
-                                .setNegativeButton("Отмена", null)
-                                .show()
-                        }
-                    })
                 }
                 card.addView(Button(this).apply {
                     text = "Подготовить Pull Request"

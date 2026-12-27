@@ -1,5 +1,11 @@
 package ru.ilya174.mobilebot11.core
 
+import ru.ilya174.mobilebot11.agent.AgentCoreArtifactExecutor
+import ru.ilya174.mobilebot11.agent.AgentToolCatalog
+import ru.ilya174.mobilebot11.agent.AgentExecutionGate
+import ru.ilya174.mobilebot11.agent.TaskPlanJsonCodec
+import ru.ilya174.mobilebot11.agent.ToolHandler
+import org.json.JSONObject
 import android.content.Context
 import android.net.Uri
 import androidx.work.Worker
@@ -37,6 +43,7 @@ class TaskExecutionWorker(
                 // instead of generating a duplicate file after process death.
                 repository.prepareArtifactVerification(taskId)
                 verifyArtifact(savedArtifact)
+                completeRecoveredAgentArtifact(repository, taskId)
                 repository.completeStep(taskId, 1)
                 completeTask(repository, taskId, savedArtifact)
             } else {
@@ -50,7 +57,7 @@ class TaskExecutionWorker(
                 }
                 repository.startStep(taskId, 0)
 
-                val artifactUri = createArtifact(current.description)
+                val artifactUri = createArtifact(repository, current.id, current.description)
                 require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла." }
 
                 // Persist the URI immediately. A later worker attempt can verify this exact file.
@@ -100,20 +107,95 @@ class TaskExecutionWorker(
         )
     }
 
-    private fun createArtifact(description: String): String {
+    private fun completeRecoveredAgentArtifact(repository: TaskRepository, taskId: String) {
+        val task = repository.get(taskId) ?: throw IllegalStateException("Задача не найдена при восстановлении")
+        val rawPlan = task.agentPlanJson ?: return
+        val planJson = JSONObject(rawPlan)
+        val steps = planJson.optJSONArray("steps")
+            ?: throw IllegalStateException("Сохранённый план Agent Core не содержит шаги")
+        require(steps.length() == 1) { "Сохранённый план Agent Core содержит недопустимое число шагов" }
+        val toolId = steps.getJSONObject(0).getString("toolId")
+        val registry = AgentToolCatalog.executionRegistry(toolId, ToolHandler {
+            throw IllegalStateException("Восстановление не должно повторно запускать генератор")
+        })
+        val plan = TaskPlanJsonCodec.decodeAndValidate(rawPlan, taskId, registry)
+        require(task.agentPlanVersion == plan.schemaVersion) {
+            "Версия сохранённого плана Agent Core не совпадает"
+        }
+        require(task.agentPlanHash == AgentExecutionGate.hashPlan(plan)) {
+            "Хеш сохранённого плана Agent Core не совпадает"
+        }
+        AgentCoreArtifactExecutor.completeRecoveredArtifact(
+            RoomAgentRuntimeStore(applicationContext),
+            plan
+        )
+    }
+
+    private fun executeAgentArtifact(
+        repository: TaskRepository,
+        toolId: String,
+        taskId: String,
+        description: String,
+        createArtifact: (String) -> String
+    ): String = AgentCoreArtifactExecutor(
+        toolId = toolId,
+        store = RoomAgentRuntimeStore(applicationContext),
+        createPlan = { request, id, registry ->
+            LocalLlamaGateway().createStructuredPlan(request, id, registry)
+        },
+        createArtifact = createArtifact,
+        persistArtifact = { artifactUri ->
+            val latest = repository.get(taskId)
+                ?: throw IllegalStateException("Задача исчезла до сохранения результата Agent Core")
+            repository.update(latest.copy(artifactUri = artifactUri))
+        },
+        loadSavedPlan = { id, registry ->
+            val savedTask = repository.get(id)
+            val rawPlan = savedTask?.agentPlanJson
+            if (savedTask == null || rawPlan.isNullOrBlank()) {
+                null
+            } else {
+                val savedPlan = TaskPlanJsonCodec.decodeAndValidate(rawPlan, id, registry)
+                require(savedTask.agentPlanVersion == savedPlan.schemaVersion) {
+                    "Версия сохранённого плана Agent Core не совпадает"
+                }
+                require(savedTask.agentPlanHash == AgentExecutionGate.hashPlan(savedPlan)) {
+                    "Хеш сохранённого плана Agent Core не совпадает"
+                }
+                savedPlan
+            }
+        },
+        persistPlan = { plan ->
+            val latest = repository.get(taskId)
+                ?: throw IllegalStateException("Задача исчезла до сохранения плана Agent Core")
+            repository.update(latest.copy(
+                agentPlanJson = TaskPlanJsonCodec.encode(plan),
+                agentPlanHash = AgentExecutionGate.hashPlan(plan),
+                agentPlanVersion = plan.schemaVersion
+            ))
+        }
+    ).execute(description, taskId)
+
+    private fun createArtifact(repository: TaskRepository, taskId: String, description: String): String {
         val taskExecutor = TaskExecutor(applicationContext)
         return when {
             AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
                 AndroidProjectTaskRunner(applicationContext).generate(description).artifactUri
 
             taskExecutor.canCreatePdf(description) ->
-                PdfArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(repository, AgentToolCatalog.PDF_TOOL_ID, taskId, description) {
+                    PdfArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateXlsx(description) ->
-                XlsxArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(repository, AgentToolCatalog.XLSX_TOOL_ID, taskId, description) {
+                    XlsxArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateDocx(description) ->
-                DocxArtifactWriter(applicationContext).create(description)
+                executeAgentArtifact(repository, AgentToolCatalog.DOCX_TOOL_ID, taskId, description) {
+                    DocxArtifactWriter(applicationContext).create(it)
+                }
 
             taskExecutor.canCreateHtml(description) -> {
                 val token = runCatching { GitHubTokenStore(applicationContext).read() }.getOrNull()
@@ -122,8 +204,10 @@ class TaskExecutionWorker(
                         GitHubReferenceResearch().collect(description, token).promptContext
                     }.getOrDefault("")
                 }
-                val project = LocalProjectGenerator().generate(description, referenceContext)
-                ProjectArchiveWriter(applicationContext).createArchive(project)
+                executeAgentArtifact(repository, AgentToolCatalog.HTML_TOOL_ID, taskId, description) { request ->
+                    val project = LocalProjectGenerator().generate(request, referenceContext)
+                    ProjectArchiveWriter(applicationContext).createArchive(project)
+                }
             }
 
             else -> throw IllegalArgumentException("Этот тип задачи пока не поддерживается фоновым исполнителем.")

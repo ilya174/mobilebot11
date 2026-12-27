@@ -15,6 +15,9 @@ internal object AgentTaskJsonCodec {
         put("artifactUri", task.artifactUri)
         put("attemptCount", task.attemptCount)
         put("updatedAt", task.updatedAt)
+        put("agentPlanJson", task.agentPlanJson)
+        put("agentPlanHash", task.agentPlanHash)
+        put("agentPlanVersion", task.agentPlanVersion)
         put("executionSteps", JSONArray().apply {
             task.executionSteps.forEach { step ->
                 put(JSONObject().apply {
@@ -92,7 +95,10 @@ internal object AgentTaskJsonCodec {
             artifactUri = optString("artifactUri").takeIf { it.isNotBlank() && it != "null" },
             executionSteps = executionSteps,
             attemptCount = optInt("attemptCount", 0).coerceAtLeast(0),
-            updatedAt = now
+            updatedAt = now,
+            agentPlanJson = optString("agentPlanJson").takeIf { it.isNotBlank() && it != "null" },
+            agentPlanHash = optString("agentPlanHash").takeIf { it.isNotBlank() && it != "null" },
+            agentPlanVersion = optInt("agentPlanVersion").takeIf { has("agentPlanVersion") && !isNull("agentPlanVersion") }
         )
     }
 }

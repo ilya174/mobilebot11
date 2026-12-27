@@ -286,14 +286,40 @@ class GitHubSync(private val context: Context) {
         throw IllegalStateException("Слишком много перенаправлений при загрузке APK")
     }
 
-    fun submitAndroidBuildRequest(taskId: String, description: String, token: String): String {
+    /**
+     * Publishes one verified artifact to the exact Agent Core-approved branch,
+     * then opens a PR against main. This method never writes to main or merges.
+     */
+    fun uploadArtifact(
+        uri: Uri,
+        taskId: String,
+        token: String,
+        extension: String,
+        targetBranch: String,
+        expectedFingerprint: String
+    ): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
-        val spec = AndroidProjectRequestParser.createSpec(description)
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(60)
+        require(extension in setOf("html", "zip", "docx", "pdf", "xlsx")) {
+            "Недопустимый тип публикуемого артефакта"
+        }
+        val bytes = context.contentResolver.openInputStream(uri)?.use {
+            readLimited(it, MAX_UPLOAD_BYTES)
+        } ?: throw IllegalStateException("Не удалось прочитать файл результата")
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        require(expectedFingerprint.matches(Regex("[a-f0-9]{64}"))) {
+            "Требуется SHA-256 отпечаток, подтверждённый через Agent Core"
+        }
+        require(fingerprint == expectedFingerprint) {
+            "Файл изменился после подтверждения публикации"
+        }
+
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
             .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
-        val suffix = System.currentTimeMillis()
-        val branch = "agent/build-request-$safeId-$suffix"
-        val path = "build-requests/$safeId-$suffix.json"
+        val path = "artifacts/$safeId.$extension"
+        require(targetBranch.startsWith("agent/artifact-$safeId-") &&
+            GitHubWriteTargetPolicy.isAllowedTargetBranch(targetBranch)
+        ) { "Разрешена только отдельная ветка публикации этой задачи" }
 
         val mainRefConnection = openConnection("$API/repos/$REPOSITORY/git/ref/heads/$BRANCH", token, "GET")
         val mainSha = try {
@@ -308,74 +334,27 @@ class GitHubSync(private val context: Context) {
         }
 
         postJson("$API/repos/$REPOSITORY/git/refs", token, JSONObject().apply {
-            put("ref", "refs/heads/$branch")
+            put("ref", "refs/heads/$targetBranch")
             put("sha", mainSha)
         })
 
-        val request = JSONObject().apply {
-            put("project_name", spec.projectName)
-            put("package_name", spec.packageName)
-            put("app_label", spec.appLabel)
-            put("description", spec.description)
-            put("template_id", spec.templateId)
-        }.toString(2)
-        putJson("$API/repos/$REPOSITORY/contents/$path", token, JSONObject().apply {
-            put("message", "Request fixed-template Android APK build")
-            put("branch", branch)
-            put("content", Base64.encodeToString(request.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-        })
-        return branch
-    }
-
-    fun uploadArtifact(uri: Uri, taskId: String, token: String, extension: String = "html"): String {
-        require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
-        require(extension in setOf("html", "zip", "docx", "xlsx")) { "Недопустимый тип публикуемого артефакта" }
-        val bytes = context.contentResolver.openInputStream(uri)?.use {
-            readLimited(it, MAX_UPLOAD_BYTES)
-        } ?: throw IllegalStateException("Не удалось прочитать файл результата")
-
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
-            .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
-        val path = "artifacts/$safeId.$extension"
-        val branch = "agent/artifact-$safeId-${System.currentTimeMillis()}"
-
-        val mainRefConnection = openConnection("$API/repos/$REPOSITORY/git/ref/heads/$BRANCH", token, "GET")
-        val mainSha = try {
-            val code = mainRefConnection.responseCode
-            val response = readResponse(mainRefConnection, code)
-            if (code !in 200..299) throw githubError(code, response)
-            JSONObject(response).optJSONObject("object")?.optString("sha")
-                ?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("GitHub не вернул SHA основной ветки")
-        } finally {
-            mainRefConnection.disconnect()
-        }
-
-        val createBranchPayload = JSONObject().apply {
-            put("ref", "refs/heads/$branch")
-            put("sha", mainSha)
-        }
-        postJson("$API/repos/$REPOSITORY/git/refs", token, createBranchPayload)
-
-        val existingSha = findExistingSha(path, token, branch)
         val uploadPayload = JSONObject().apply {
-            put("message", "Add MobileBot11 generated project artifact")
-            put("branch", branch)
+            put("message", "Add MobileBot11 generated artifact")
+            put("branch", targetBranch)
             put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
-            if (existingSha != null) put("sha", existingSha)
         }
         putJson("$API/repos/$REPOSITORY/contents/$path", token, uploadPayload)
 
         val pullPayload = JSONObject().apply {
             put("title", "Review generated artifact: $safeId")
-            put("head", branch)
+            put("head", targetBranch)
             put("base", BRANCH)
-            put("body", "## Generated artifact review\n\n- File: $path\n- Source: MobileBot11 Android app\n\nPlease inspect the diff before merging. This PR is not merged automatically.")
+            put("body", "## Generated artifact review\\n\\n- File: $path\\n- Branch: $targetBranch\\n- Source: MobileBot11 Android app\\n\\nThis pull request is for review only. It is not merged automatically.")
         }
         val pullResponse = postJson("$API/repos/$REPOSITORY/pulls", token, pullPayload)
         val pullUrl = JSONObject(pullResponse).optString("html_url")
         return pullUrl.takeIf { it.startsWith("https://github.com/") }
-            ?: throw IllegalStateException("Файл загружен в ветку $branch, но GitHub не вернул ссылку на Pull Request")
+            ?: throw IllegalStateException("Файл загружен в ветку $targetBranch, но GitHub не вернул ссылку на Pull Request")
     }
 
     private fun findExistingSha(path: String, token: String, ref: String): String? {

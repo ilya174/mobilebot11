@@ -33,10 +33,10 @@
 
 ### Архитектура агента
 - Нет полного runtime цикла plan → validate → policy → tool dispatch → verify → deliver.
-- Строгий TaskPlan v1 JSON decoder и проверка размера сырого ответа добавлены; они пока не подключены к LocalLlamaGateway.
+- Строгий TaskPlan v1 JSON decoder, strict RFC 8259 syntax gate и StructuredTaskPlanner подключены к отдельному методу LocalLlamaGateway.createStructuredPlan; текущий MainActivity/legacy planner ещё не переведён на этот путь.
 - Нет production Tool handlers и реального подключения PolicyEngine к worker.
-- Нет универсальной модели Approval, привязанной к exact diff/content hash, base commit, plan version и expiry.
-- Нет полноценного AuditEvent журнала.
+- Добавлены durable Approval records, привязанные к task/step, canonical plan hash, resource identity/fingerprint, policy version и expiry; consumption атомарный и одноразовый. User-facing confirmation UI ещё не подключён.
+- Добавлен append-only Room AuditEvent журнал для policy denial, approval issue/consume и tool start/success/failure.
 - Нет постоянно работающего project-level dispatcher; WorkManager обслуживает отдельные пользовательские задачи.
 
 ### Хранение и восстановление
@@ -64,3 +64,8 @@
 ## Статус
 
 Проект умеет создавать несколько типов локальных файлов, запускать отдельные фоновые задачи и ограничивать GitHub write-path. Задачи уже переходят на Room с резервируемой миграцией, а первые типизированные контракты Agent Core добавлены. Это всё ещё ограниченный прототип, а не универсальный автономный агент.
+
+
+### Stage 3 implementation boundary
+
+AgentLifecycle, AgentExecutionGate and RoomAgentRuntimeStore are implemented on the feature branch with unit and instrumentation coverage. The gate requires RUNNING/READY lifecycle, calls PolicyEngine before handler lookup, requires one-time exact approval for R2, and keeps R3 denied. The new gate is not yet wired into MainActivity/TaskExecutionWorker; no production tool handler exists, and no tool execution against the user's workspace or GitHub occurs.

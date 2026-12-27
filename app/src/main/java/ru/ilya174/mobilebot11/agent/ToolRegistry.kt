@@ -24,9 +24,9 @@ data class ToolSpec(
         get() = requiredInputs + optionalInputs
 }
 
-data class ToolRegistration(
+class ToolRegistration(
     val spec: ToolSpec,
-    val handler: ToolHandler? = null
+    internal val handler: ToolHandler? = null
 )
 
 class ToolRegistry(registrations: Collection<ToolRegistration>) {
@@ -64,7 +64,7 @@ class ToolRegistry(registrations: Collection<ToolRegistration>) {
 
     fun hasHandler(toolId: String): Boolean = byId[toolId]?.handler != null
 
-    fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
+    internal fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
 
     fun isOutputSizeAllowed(toolId: String, outputBytes: Long): Boolean {
         val spec = find(toolId) ?: return false

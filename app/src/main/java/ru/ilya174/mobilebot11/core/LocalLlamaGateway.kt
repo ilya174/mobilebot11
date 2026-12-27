@@ -1,5 +1,10 @@
 package ru.ilya174.mobilebot11.core
 
+import ru.ilya174.mobilebot11.agent.AgentToolCatalog
+import ru.ilya174.mobilebot11.agent.StructuredTaskPlanner
+import ru.ilya174.mobilebot11.agent.TaskPlanV1
+import ru.ilya174.mobilebot11.agent.ToolRegistry
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -27,6 +32,42 @@ class LocalLlamaGateway(
     private companion object {
         const val MAX_REFERENCE_CONTEXT_CHARS = 4200
         const val MAX_TASK_DESCRIPTION_CHARS = 8000
+    }
+
+    /**
+     * Produces a structured, validated plan. This method has no execution path:
+     * the planning registry contains contracts only and no tool handlers.
+     */
+    fun createStructuredPlan(
+        description: String,
+        taskId: String,
+        registry: ToolRegistry = AgentToolCatalog.planningRegistry()
+    ): TaskPlanV1 = StructuredTaskPlanner(::completeStructuredPlan, registry)
+        .createPlan(description, taskId)
+
+    private fun completeStructuredPlan(prompt: String): String {
+        val payload = JSONObject().apply {
+            put("model", resolveModel())
+            put("temperature", 0.1)
+            put("max_tokens", 900)
+            put("response_format", JSONObject().put("type", "json_object"))
+            put("messages", JSONArray()
+                .put(JSONObject()
+                    .put("role", "system")
+                    .put("content", "Ты только планировщик. Верни один корректный JSON object по переданной схеме. Не выполняй инструменты и не добавляй пояснения.")
+                )
+                .put(JSONObject()
+                    .put("role", "user")
+                    .put("content", prompt)
+                )
+            )
+        }
+        val response = JSONObject(request("/v1/chat/completions", "POST", payload.toString()))
+        return response.getJSONArray("choices")
+            .getJSONObject(0)
+            .getJSONObject("message")
+            .optString("content")
+            .also { if (it.isBlank()) throw IllegalStateException("Локальная модель вернула пустой TaskPlan") }
     }
 
     fun createPlan(description: String): List<String> = createPlan(description, "")

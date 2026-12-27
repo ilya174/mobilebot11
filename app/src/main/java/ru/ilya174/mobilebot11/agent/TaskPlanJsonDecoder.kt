@@ -26,6 +26,7 @@ object TaskPlanJsonDecoder {
         registry: ToolRegistry
     ): TaskPlanV1 {
         TaskPlanValidator.validateModelResponseSize(rawJson.toByteArray(Charsets.UTF_8).size)
+        StrictJsonSyntaxValidator.validate(rawJson)
         try {
             val tokener = JSONTokener(rawJson)
             val root = tokener.nextValue()

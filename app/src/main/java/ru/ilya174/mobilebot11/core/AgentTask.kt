@@ -10,7 +10,10 @@ data class AgentTask(
     val artifactUri: String? = null,
     val executionSteps: List<ExecutionStepProgress> = TaskExecutionProgress.initial(createdAt),
     val attemptCount: Int = 0,
-    val updatedAt: Long = createdAt
+    val updatedAt: Long = createdAt,
+    val agentPlanJson: String? = null,
+    val agentPlanHash: String? = null,
+    val agentPlanVersion: Int? = null
 )
 
 enum class TaskStatus(val title: String) {
