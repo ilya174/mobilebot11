@@ -19,6 +19,8 @@ import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import ru.ilya174.mobilebot11.core.LocalLlamaGateway
+import ru.ilya174.mobilebot11.agent.AgentCoreGitHubPublishExecutor
+import ru.ilya174.mobilebot11.core.RoomAgentRuntimeStore
 import ru.ilya174.mobilebot11.core.GitHubSync
 import ru.ilya174.mobilebot11.core.GitHubTokenStore
 import ru.ilya174.mobilebot11.core.GitHubRepositoryExplorer
@@ -42,6 +44,7 @@ import ru.ilya174.mobilebot11.core.TaskWorkScheduler
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.security.MessageDigest
 
 class MainActivity : Activity() {
     private lateinit var taskInput: EditText
@@ -515,27 +518,91 @@ class MainActivity : Activity() {
             statusText.text = "Сначала сохрани токен GitHub в разделе синхронизации."
             return
         }
-        statusText.text = "Отправляю файл результата в GitHub…"
-        executor.execute {
-            val result = runCatching {
-                GitHubSync(this).uploadArtifact(
-                    Uri.parse(artifactUri), taskId, token,
-                    extension = when (contentResolver.getType(Uri.parse(artifactUri))) {
-                        "application/zip" -> "zip"
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
-                        else -> "html"
+        val uri = Uri.parse(artifactUri)
+        val extension = when (contentResolver.getType(uri)) {
+            "application/zip" -> "zip"
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> "docx"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" -> "xlsx"
+            "application/pdf" -> "pdf"
+            else -> "html"
+        }
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
+            .ifBlank { "task" }
+        val timestamp = System.currentTimeMillis()
+        val targetBranch = "agent/artifact-$safeId-$timestamp"
+        val path = "artifacts/$safeId.$extension"
+
+        AlertDialog.Builder(this)
+            .setTitle("Подтвердить точную запись в GitHub")
+            .setMessage(
+                "Файл: $path\nРабочая ветка: $targetBranch\nЦелевая ветка PR: main\n\n" +
+                    "Agent Core проверит план, привяжет одноразовое подтверждение к этой ветке и отпечатку файла, " +
+                    "затем создаст Pull Request. В main запись не выполняется. Автоматического слияния не будет."
+            )
+            .setPositiveButton("Подтвердить запись и PR") { _, _ ->
+                statusText.text = "Проверяю план Agent Core и готовлю отдельную ветку GitHub…"
+                executor.execute {
+                    val result = runCatching {
+                        val task = repository.get(taskId)
+                            ?: throw IllegalStateException("Исходная задача не найдена")
+                        val fingerprint = calculateArtifactFingerprint(uri)
+                        val runtimeTaskId = "github-$safeId-$timestamp"
+                        AgentCoreGitHubPublishExecutor(
+                            store = RoomAgentRuntimeStore(applicationContext),
+                            createPlan = { planDescription, id, registry ->
+                                LocalLlamaGateway().createStructuredPlan(planDescription, id, registry)
+                            },
+                            publish = { approvedBranch, approvedPath ->
+                                require(approvedBranch == targetBranch && approvedPath == path) {
+                                    "Цель публикации изменилась после подтверждения"
+                                }
+                                GitHubSync(applicationContext).uploadArtifact(
+                                    uri = uri,
+                                    taskId = taskId,
+                                    token = token,
+                                    extension = extension,
+                                    targetBranch = approvedBranch,
+                                    expectedFingerprint = fingerprint
+                                )
+                            }
+                        ).execute(
+                            description = task.description,
+                            taskId = runtimeTaskId,
+                            targetBranch = targetBranch,
+                            path = path,
+                            artifactFingerprint = fingerprint,
+                            userConfirmedExactAction = true
+                        )
                     }
-                )
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        statusText.text = result.fold(
+                            onSuccess = { "Agent Core создал Pull Request: $it" },
+                            onFailure = { "Публикация через Agent Core отклонена или не выполнена: ${it.message}" }
+                        )
+                    }
+                }
             }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                statusText.text = result.fold(
-                    onSuccess = { "Файл отправлен в GitHub: $it" },
-                    onFailure = { "Ошибка синхронизации: ${it.message}" }
-                )
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun calculateArtifactFingerprint(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Не удалось открыть файл для проверки")
+        input.use { stream ->
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 5 * 1024 * 1024) { "Файл превышает лимит публикации 5 МБ" }
+                digest.update(buffer, 0, count)
             }
         }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun searchGithubRepositories() {
