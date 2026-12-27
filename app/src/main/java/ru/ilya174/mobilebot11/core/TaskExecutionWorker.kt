@@ -4,6 +4,8 @@ import ru.ilya174.mobilebot11.agent.AgentCoreArtifactExecutor
 import ru.ilya174.mobilebot11.agent.AgentToolCatalog
 import ru.ilya174.mobilebot11.agent.AgentExecutionGate
 import ru.ilya174.mobilebot11.agent.TaskPlanJsonCodec
+import ru.ilya174.mobilebot11.agent.ToolHandler
+import org.json.JSONObject
 import android.content.Context
 import android.net.Uri
 import androidx.work.Worker
@@ -41,6 +43,7 @@ class TaskExecutionWorker(
                 // instead of generating a duplicate file after process death.
                 repository.prepareArtifactVerification(taskId)
                 verifyArtifact(savedArtifact)
+                completeRecoveredAgentArtifact(repository, taskId)
                 repository.completeStep(taskId, 1)
                 completeTask(repository, taskId, savedArtifact)
             } else {
@@ -104,6 +107,30 @@ class TaskExecutionWorker(
         )
     }
 
+    private fun completeRecoveredAgentArtifact(repository: TaskRepository, taskId: String) {
+        val task = repository.get(taskId) ?: throw IllegalStateException("Задача не найдена при восстановлении")
+        val rawPlan = task.agentPlanJson ?: return
+        val planJson = JSONObject(rawPlan)
+        val steps = planJson.optJSONArray("steps")
+            ?: throw IllegalStateException("Сохранённый план Agent Core не содержит шаги")
+        require(steps.length() == 1) { "Сохранённый план Agent Core содержит недопустимое число шагов" }
+        val toolId = steps.getJSONObject(0).getString("toolId")
+        val registry = AgentToolCatalog.executionRegistry(toolId, ToolHandler {
+            throw IllegalStateException("Восстановление не должно повторно запускать генератор")
+        })
+        val plan = TaskPlanJsonCodec.decodeAndValidate(rawPlan, taskId, registry)
+        require(task.agentPlanVersion == plan.schemaVersion) {
+            "Версия сохранённого плана Agent Core не совпадает"
+        }
+        require(task.agentPlanHash == AgentExecutionGate.hashPlan(plan)) {
+            "Хеш сохранённого плана Agent Core не совпадает"
+        }
+        AgentCoreArtifactExecutor.completeRecoveredArtifact(
+            RoomAgentRuntimeStore(applicationContext),
+            plan
+        )
+    }
+
     private fun executeAgentArtifact(
         repository: TaskRepository,
         toolId: String,
@@ -117,6 +144,11 @@ class TaskExecutionWorker(
             LocalLlamaGateway().createStructuredPlan(request, id, registry)
         },
         createArtifact = createArtifact,
+        persistArtifact = { artifactUri ->
+            val latest = repository.get(taskId)
+                ?: throw IllegalStateException("Задача исчезла до сохранения результата Agent Core")
+            repository.update(latest.copy(artifactUri = artifactUri))
+        },
         loadSavedPlan = { id, registry ->
             val savedTask = repository.get(id)
             val rawPlan = savedTask?.agentPlanJson
