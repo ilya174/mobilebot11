@@ -286,54 +286,6 @@ class GitHubSync(private val context: Context) {
         throw IllegalStateException("Слишком много перенаправлений при загрузке APK")
     }
 
-    fun submitAndroidBuildRequest(taskId: String, description: String, token: String): String {
-        require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
-        val spec = AndroidProjectRequestParser.createSpec(description)
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(60)
-            .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
-        val suffix = System.currentTimeMillis()
-        val branch = "agent/build-request-$safeId-$suffix"
-        val path = "build-requests/$safeId-$suffix.json"
-
-        val mainRefConnection = openConnection("$API/repos/$REPOSITORY/git/ref/heads/$BRANCH", token, "GET")
-        val mainSha = try {
-            val code = mainRefConnection.responseCode
-            val response = readResponse(mainRefConnection, code)
-            if (code !in 200..299) throw githubError(code, response)
-            JSONObject(response).optJSONObject("object")?.optString("sha")
-                ?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("GitHub не вернул SHA основной ветки")
-        } finally {
-            mainRefConnection.disconnect()
-        }
-
-        postJson("$API/repos/$REPOSITORY/git/refs", token, JSONObject().apply {
-            put("ref", "refs/heads/$branch")
-            put("sha", mainSha)
-        })
-
-        val request = JSONObject().apply {
-            put("project_name", spec.projectName)
-            put("package_name", spec.packageName)
-            put("app_label", spec.appLabel)
-            put("description", spec.description)
-            put("template_id", spec.templateId)
-        }.toString(2)
-        putJson("$API/repos/$REPOSITORY/contents/$path", token, JSONObject().apply {
-            put("message", "Request fixed-template Android APK build")
-            put("branch", branch)
-            put("content", Base64.encodeToString(request.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
-        })
-        return branch
-    }
-
-    fun uploadArtifact(uri: Uri, taskId: String, token: String, extension: String = "html"): String {
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
-            .ifBlank { throw IllegalArgumentException("Некорректный идентификатор задачи") }
-        val targetBranch = "agent/artifact-$safeId-${System.currentTimeMillis()}"
-        return uploadArtifact(uri, taskId, token, extension, targetBranch, null)
-    }
-
     /**
      * Publishes one verified artifact to the exact Agent Core-approved branch,
      * then opens a PR against main. This method never writes to main or merges.
@@ -344,7 +296,7 @@ class GitHubSync(private val context: Context) {
         token: String,
         extension: String,
         targetBranch: String,
-        expectedFingerprint: String?
+        expectedFingerprint: String
     ): String {
         require(token.isNotBlank()) { "Сначала сохрани токен GitHub в настройках приложения" }
         require(extension in setOf("html", "zip", "docx", "pdf", "xlsx")) {
@@ -355,10 +307,11 @@ class GitHubSync(private val context: Context) {
         } ?: throw IllegalStateException("Не удалось прочитать файл результата")
         val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
             .digest(bytes).joinToString("") { "%02x".format(it) }
-        if (expectedFingerprint != null) {
-            require(fingerprint == expectedFingerprint) {
-                "Файл изменился после подтверждения публикации"
-            }
+        require(expectedFingerprint.matches(Regex("[a-f0-9]{64}"))) {
+            "Требуется SHA-256 отпечаток, подтверждённый через Agent Core"
+        }
+        require(fingerprint == expectedFingerprint) {
+            "Файл изменился после подтверждения публикации"
         }
 
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
