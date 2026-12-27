@@ -1,0 +1,45 @@
+name: Test debug APK
+
+on:
+  push:
+    branches:
+      - "test/debug-apk-agentcore-2026-12-27"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact test branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Run Android lint
+        run: gradle --no-daemon lintDebug
+      - name: Assemble one debug APK
+        run: gradle --no-daemon assembleDebug
+      - name: Upload temporary test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobilebot11-test-debug-apk-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
