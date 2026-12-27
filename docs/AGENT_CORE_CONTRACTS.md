@@ -10,9 +10,10 @@
 - `AgentStepV1` содержит step ID, tool ID, входные данные, risk level, timeout, idempotency key и лимит попыток.
 - `TaskPlanValidator` отклоняет неизвестную версию, чужой task ID, пустой/слишком большой план, повторяющиеся ID/ключи, неизвестный tool, несовпадение уровня риска, неизвестные входные поля, чрезмерный timeout и небезопасные повторы.
 - Исходные лимиты: 256 KiB на сырой ответ модели, 5 MiB на выходной файл, 20 шагов, 3 запуска шага суммарно и 120 секунд timeout.
-- `TaskPlanJsonDecoder` строго разбирает один JSON object, отклоняет неизвестные поля/типы и проверяет размер сырого ответа до parsing.
-- Decoder и response-size guard пока не вызваны из LocalLlamaGateway; текущий свободный текстовый планировщик остаётся отдельным legacy path.
-- Instrumentation tests декодера добавлены и компилируются в CI, но не запускаются на эмуляторе.
+- `TaskPlanJsonDecoder` проверяет строгий JSON синтаксис (включая duplicate keys, trailing commas, comments, single quotes и trailing data), allowlist полей/типов и размер сырого ответа.
+- `StructuredTaskPlanner` передаёт модельному completion только текстовый prompt, затем обязательно вызывает decoder/validator и возвращает только валидный `TaskPlanV1`.
+- `LocalLlamaGateway.createStructuredPlan` подключает llama.cpp к этому пути; это отдельный метод, legacy free-text path пока сохранён для существующего UI.
+- JVM unit tests исполняют strict syntax, task binding, unknown tool, risk downgrade, metadata binding и no-handler cases.
 
 ## Tool Registry
 
@@ -33,8 +34,8 @@
 
 ## Текущее ограничение
 
-Пакет пока не подключён к `MainActivity`, `TaskPlanner`, `LocalLlamaGateway` или `TaskExecutionWorker`. Нет подключения JSON-декодера к LocalLlamaGateway, реальных зарегистрированных production handlers, Approval store, AuditEvent и dispatcher. Нельзя заявлять о полной автономности или о том, что модель уже проходит через этот Policy Engine.
+`LocalLlamaGateway.createStructuredPlan` уже вызывает `StructuredTaskPlanner` и строгий decoder, но этот путь ещё не подключён к `MainActivity`/`TaskExecutionWorker`. Legacy free-text planner продолжает использоваться существующим UI. `AgentToolCatalog` содержит только декларативный `workspace.create_html` без handler; `PolicyEngine` обязан отклонить его исполнение. Реальных production handlers, Approval store, AuditEvent и dispatcher пока нет. Нельзя заявлять о полной автономности или о том, что все существующие legacy действия уже проходят через Agent Core.
 
 ## Проверки
 
-Unit-тесты покрывают версию/привязку плана, дубли, лимиты, неизвестные инструменты, downgrade риска, схему входов, идемпотентность и fail-closed поведение R2/R3.
+Unit-тесты покрывают строгий JSON syntax, версию/привязку плана, дубли, лимиты, неизвестные инструменты, downgrade риска, схему входов, metadata binding, отсутствие handler и fail-closed поведение R2/R3.

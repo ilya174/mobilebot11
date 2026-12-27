@@ -34,7 +34,7 @@
 
 ## Следующий этап — подключить Agent Core к реальному исполнению
 
-1. Подключить TaskPlanJsonDecoder и response-size guard к LocalLlamaGateway; заменить legacy free-text планирование на structured TaskPlan v1.
+1. Подключить structured TaskPlan v1 к lifecycle задачи после внедрения durable states и PolicyEngine; не подключать execution до завершения permission stage.
 2. Зарегистрировать реальные локальные handlers, затем подключить TaskPlanValidator и PolicyEngine к TaskExecutionWorker.
 3. Добавить Approval с одноразовым атомарным consumption и привязкой к SHA-256 diff/content, base commit, plan version и expiry.
 4. Добавить AuditEvent для планов, policy decisions, tool calls, approvals и артефактов.

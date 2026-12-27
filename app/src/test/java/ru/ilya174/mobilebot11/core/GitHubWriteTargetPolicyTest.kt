@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.json.JSONObject
 
 class GitHubWriteTargetPolicyTest {
     @Test fun allowsOnlyExplicitAgentBranches() {
@@ -119,6 +120,58 @@ class GitHubWriteTargetPolicyTest {
             "agent/task",
             defaultBranch = "main"
         ))
+    }
+
+    @Test fun rejectsWritesWhenBranchIsOmittedAcrossWriteEndpoints() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "PUT",
+            "https://api.github.com/repos/ilya174/mobilebot11/contents/README.md",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/pulls",
+            targetBranch = null,
+            baseBranch = "main",
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "PATCH",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/agent/task",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+    }
+
+    @Test fun requireAllowedRejectsWritesWhenBranchIsOmittedFromPayload() {
+        assertThrows(IllegalArgumentException::class.java) {
+            GitHubWriteTargetPolicy.requireAllowed(
+                "POST",
+                "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
+                JSONObject()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GitHubWriteTargetPolicy.requireAllowed(
+                "PUT",
+                "https://api.github.com/repos/ilya174/mobilebot11/contents/README.md",
+                JSONObject()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            GitHubWriteTargetPolicy.requireAllowed(
+                "POST",
+                "https://api.github.com/repos/ilya174/mobilebot11/pulls",
+                JSONObject()
+            )
+        }
     }
 
     @Test fun rejectsNonCanonicalOrTraversalUrls() {

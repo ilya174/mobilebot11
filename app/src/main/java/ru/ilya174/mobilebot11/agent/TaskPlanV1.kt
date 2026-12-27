@@ -8,8 +8,8 @@ enum class RiskLevel(val severity: Int) {
 }
 
 /**
- * Versioned, typed plan contract. This is a domain model; model JSON decoding and
- * integration with the current planner are deliberately separate follow-up work.
+ * Versioned, typed plan contract. StructuredTaskPlanner and TaskPlanJsonDecoder
+ * create validated plans; connecting the result to task state and execution remains separate.
  */
 data class TaskPlanV1(
     val schemaVersion: Int,
