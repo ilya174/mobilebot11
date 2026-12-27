@@ -71,6 +71,11 @@ data class AuditEvent(
     val timestamp: Long
 )
 
+interface AgentStateStore {
+    fun taskState(taskId: String): AgentTaskState?
+    fun stepState(taskId: String, stepId: String): AgentStepState?
+}
+
 interface ApprovalStore {
     fun issue(record: ApprovalRecord)
     /** Atomically marks the matching, unexpired approval consumed exactly once. */
@@ -113,6 +118,7 @@ class AgentExecutionGate(
     private val registry: ToolRegistry,
     private val policyEngine: PolicyEngine,
     private val approvals: ApprovalStore,
+    private val states: AgentStateStore,
     private val audit: AuditSink,
     private val now: () -> Long = System::currentTimeMillis
 ) {
@@ -120,12 +126,11 @@ class AgentExecutionGate(
         plan: TaskPlanV1,
         step: AgentStepV1,
         context: ExecutionContext,
-        taskState: AgentTaskState,
-        stepState: AgentStepState,
         userConfirmedExactAction: Boolean,
         ttlMs: Long = DEFAULT_APPROVAL_TTL_MS
     ): ApprovalRecord {
-        require(taskState == AgentTaskState.AWAITING_APPROVAL && stepState == AgentStepState.AWAITING_APPROVAL) {
+        require(states.taskState(plan.taskId) == AgentTaskState.AWAITING_APPROVAL &&
+            states.stepState(plan.taskId, step.stepId) == AgentStepState.AWAITING_APPROVAL) {
             "Подтверждение можно запросить только для задачи и шага в состоянии AWAITING_APPROVAL"
         }
         require(userConfirmedExactAction) { "Подтверждение пользователя обязательно" }
@@ -159,8 +164,6 @@ class AgentExecutionGate(
         plan: TaskPlanV1,
         step: AgentStepV1,
         context: ExecutionContext,
-        taskState: AgentTaskState,
-        stepState: AgentStepState,
         approvalId: String? = null
     ): GatedExecutionResult {
         val timestamp = now()
@@ -175,7 +178,8 @@ class AgentExecutionGate(
         }
 
         if (plan.steps.none { it == step }) return deny("Шаг отсутствует в исходном плане")
-        if (taskState != AgentTaskState.RUNNING || stepState != AgentStepState.READY) {
+        if (states.taskState(plan.taskId) != AgentTaskState.RUNNING ||
+            states.stepState(plan.taskId, step.stepId) != AgentStepState.READY) {
             return deny("Исполнение возможно только для задачи RUNNING и шага READY")
         }
         val decision = policyEngine.evaluate(step)
