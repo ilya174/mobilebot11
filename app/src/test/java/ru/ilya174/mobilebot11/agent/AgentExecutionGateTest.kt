@@ -10,7 +10,7 @@ class AgentExecutionGateTest {
         private val records = ConcurrentHashMap<String, ApprovalRecord>()
         override fun issue(record: ApprovalRecord) { records[record.approvalId] = record }
         override fun consumeIfValid(approvalId: String, taskId: String, stepId: String, planHash: String,
-            resourceFingerprint: String, policyVersion: String, now: Long): Boolean {
+            resourceId: String, resourceFingerprint: String, policyVersion: String, now: Long): Boolean {
             while (true) {
                 val old = records[approvalId] ?: return false
                 if (old.taskId != taskId || old.stepId != stepId || old.planHash != planHash ||
@@ -38,7 +38,7 @@ class AgentExecutionGateTest {
         10_000, "idem-key-1234", 1
     )
     private fun plan(step: AgentStepV1 = step()) = TaskPlanV1(1, "task-1", listOf(step), 100L)
-    private val context = ExecutionContext("sha256:file-before")
+    private val context = ExecutionContext("file:workspace/index.html", "sha256:file-before")
 
     @Test fun rejectsForbiddenTaskAndStepTransitions() {
         assertThrows(IllegalArgumentException::class.java) {
@@ -89,7 +89,8 @@ class AgentExecutionGateTest {
 
         val changedPlan = originalPlan.copy(createdAt = 101L)
         assertFalse(r2Gate.execute(changedPlan, r2, context, approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("sha256:file-after"), approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("file:workspace/index.html", "sha256:file-after"), approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/other", "sha256:file-before"), approval.approvalId).executed)
         assertTrue(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
         assertFalse(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
         assertEquals(1, calls.get())
@@ -110,7 +111,7 @@ class AgentExecutionGateTest {
     }
 
     @Test fun noApprovalCannotInvokeHandlerAndDecisionsAreAudited() {
-        assertFalse(gate.execute(plan(), step(), context).executed.not()) // R1 is allowed, result must execute.
+        assertTrue(gate.execute(plan(), step(), context).executed) // R1 is allowed.
         assertEquals(1, calls.get())
         assertTrue(events.any { it.eventType == "TOOL_EXECUTED" && it.decision == "ALLOW" })
         val unknown = step().copy(toolId = "unknown.tool")
