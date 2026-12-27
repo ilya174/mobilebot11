@@ -526,7 +526,7 @@ class MainActivity : Activity() {
             "application/pdf" -> "pdf"
             else -> "html"
         }
-        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(60)
+        val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
             .ifBlank { "task" }
         val timestamp = System.currentTimeMillis()
         val targetBranch = "agent/artifact-$safeId-$timestamp"
