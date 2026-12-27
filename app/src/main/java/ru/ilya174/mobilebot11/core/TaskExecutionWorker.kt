@@ -2,6 +2,8 @@ package ru.ilya174.mobilebot11.core
 
 import ru.ilya174.mobilebot11.agent.AgentCoreArtifactExecutor
 import ru.ilya174.mobilebot11.agent.AgentToolCatalog
+import ru.ilya174.mobilebot11.agent.AgentExecutionGate
+import ru.ilya174.mobilebot11.agent.TaskPlanJsonCodec
 import android.content.Context
 import android.net.Uri
 import androidx.work.Worker
@@ -52,7 +54,7 @@ class TaskExecutionWorker(
                 }
                 repository.startStep(taskId, 0)
 
-                val artifactUri = createArtifact(current.id, current.description)
+                val artifactUri = createArtifact(repository, current.id, current.description)
                 require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла." }
 
                 // Persist the URI immediately. A later worker attempt can verify this exact file.
@@ -103,6 +105,7 @@ class TaskExecutionWorker(
     }
 
     private fun executeAgentArtifact(
+        repository: TaskRepository,
         toolId: String,
         taskId: String,
         description: String,
@@ -113,27 +116,41 @@ class TaskExecutionWorker(
         createPlan = { request, id, registry ->
             LocalLlamaGateway().createStructuredPlan(request, id, registry)
         },
-        createArtifact = createArtifact
+        createArtifact = createArtifact,
+        loadSavedPlan = { id, registry ->
+            repository.get(id)?.agentPlanJson?.let {
+                TaskPlanJsonCodec.decodeAndValidate(it, id, registry)
+            }
+        },
+        persistPlan = { plan ->
+            val latest = repository.get(taskId)
+                ?: throw IllegalStateException("Задача исчезла до сохранения плана Agent Core")
+            repository.update(latest.copy(
+                agentPlanJson = TaskPlanJsonCodec.encode(plan),
+                agentPlanHash = AgentExecutionGate.hashPlan(plan),
+                agentPlanVersion = plan.schemaVersion
+            ))
+        }
     ).execute(description, taskId)
 
-    private fun createArtifact(taskId: String, description: String): String {
+    private fun createArtifact(repository: TaskRepository, taskId: String, description: String): String {
         val taskExecutor = TaskExecutor(applicationContext)
         return when {
             AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
                 AndroidProjectTaskRunner(applicationContext).generate(description).artifactUri
 
             taskExecutor.canCreatePdf(description) ->
-                executeAgentArtifact(AgentToolCatalog.PDF_TOOL_ID, taskId, description) {
+                executeAgentArtifact(repository, AgentToolCatalog.PDF_TOOL_ID, taskId, description) {
                     PdfArtifactWriter(applicationContext).create(it)
                 }
 
             taskExecutor.canCreateXlsx(description) ->
-                executeAgentArtifact(AgentToolCatalog.XLSX_TOOL_ID, taskId, description) {
+                executeAgentArtifact(repository, AgentToolCatalog.XLSX_TOOL_ID, taskId, description) {
                     XlsxArtifactWriter(applicationContext).create(it)
                 }
 
             taskExecutor.canCreateDocx(description) ->
-                executeAgentArtifact(AgentToolCatalog.DOCX_TOOL_ID, taskId, description) {
+                executeAgentArtifact(repository, AgentToolCatalog.DOCX_TOOL_ID, taskId, description) {
                     DocxArtifactWriter(applicationContext).create(it)
                 }
 
@@ -144,7 +161,7 @@ class TaskExecutionWorker(
                         GitHubReferenceResearch().collect(description, token).promptContext
                     }.getOrDefault("")
                 }
-                executeAgentArtifact(AgentToolCatalog.HTML_TOOL_ID, taskId, description) { request ->
+                executeAgentArtifact(repository, AgentToolCatalog.HTML_TOOL_ID, taskId, description) { request ->
                     val project = LocalProjectGenerator().generate(request, referenceContext)
                     ProjectArchiveWriter(applicationContext).createArchive(project)
                 }
