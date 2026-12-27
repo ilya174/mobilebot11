@@ -33,7 +33,7 @@
 
 ### Архитектура агента
 - Нет полного runtime цикла plan → validate → policy → tool dispatch → verify → deliver.
-- Строгий TaskPlan v1 JSON decoder и проверка размера сырого ответа добавлены; они пока не подключены к LocalLlamaGateway.
+- Строгий TaskPlan v1 JSON decoder, strict RFC 8259 syntax gate и StructuredTaskPlanner подключены к отдельному методу LocalLlamaGateway.createStructuredPlan; текущий MainActivity/legacy planner ещё не переведён на этот путь.
 - Нет production Tool handlers и реального подключения PolicyEngine к worker.
 - Нет универсальной модели Approval, привязанной к exact diff/content hash, base commit, plan version и expiry.
 - Нет полноценного AuditEvent журнала.
