@@ -908,7 +908,6 @@ class MainActivity : Activity() {
                             setOnClickListener { checkAndroidBuild(task) }
                         })
                     }
-                    })
                 }
                 card.addView(Button(this).apply {
                     text = "Подготовить Pull Request"
