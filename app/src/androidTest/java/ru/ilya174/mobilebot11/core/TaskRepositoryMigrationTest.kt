@@ -73,6 +73,26 @@ class TaskRepositoryMigrationTest {
     }
 
     @Test
+    fun roomTaskRecordRestoresAgentPlanCheckpointAfterDatabaseReopen() {
+        val repository = TaskRepository(context)
+        val created = repository.create("Создай DOCX", listOf("Agent Core"))
+        val savedPlan = """{"schemaVersion":1,"taskId":"${created.id}","createdAt":1000,"steps":[]}"""
+        val savedHash = "b".repeat(64)
+
+        repository.update(created.copy(
+            agentPlanJson = savedPlan,
+            agentPlanHash = savedHash,
+            agentPlanVersion = 1
+        ))
+        TaskDatabase.closeForTests()
+
+        val restored = requireNotNull(TaskRepository(context).get(created.id))
+        assertEquals(savedPlan, restored.agentPlanJson)
+        assertEquals(savedHash, restored.agentPlanHash)
+        assertEquals(1, restored.agentPlanVersion)
+    }
+
+    @Test
     fun malformedLegacyPayloadIsPreservedForRecovery() {
         preferences.edit().putString("tasks", "{not-json").commit()
 
