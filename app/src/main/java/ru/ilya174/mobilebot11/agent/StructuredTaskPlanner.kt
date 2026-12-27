@@ -21,9 +21,9 @@ class StructuredTaskPlanner(
         val exampleSpec = registry.all().firstOrNull()
             ?: throw IllegalArgumentException("Каталог инструментов пуст")
         val exampleInputs = exampleSpec.requiredInputs.sorted().joinToString(", ") { key ->
-            "\\"$key\\": \\"<точное значение $key из задания>\\""
+            "\\\"$key\\\": \\"<точное значение $key из задания>\\\""
         }
-        val toolContracts = registry.all().joinToString("\\n") { spec ->
+        val toolContracts = registry.all().joinToString("\n") { spec ->
             "- toolId: ${spec.toolId}; riskLevel: ${spec.riskLevel.name}; " +
                 "requiredInputs: ${spec.requiredInputs.sorted().joinToString(",")}; " +
                 "optionalInputs: ${spec.optionalInputs.sorted().joinToString(",")}; " +
@@ -50,9 +50,9 @@ class StructuredTaskPlanner(
               "steps": [
                 {
                   "stepId": "step-1",
-                  "toolId": "workspace.create_html",
-                  "input": {"description": "краткое описание содержимого"},
-                  "riskLevel": "R1",
+                  "toolId": "${exampleSpec.toolId}",
+                  "input": {$exampleInputs},
+                  "riskLevel": "${exampleSpec.riskLevel.name}",
                   "timeoutMs": 30000,
                   "idempotencyKey": "idem-key-123456",
                   "maxAttempts": 1
