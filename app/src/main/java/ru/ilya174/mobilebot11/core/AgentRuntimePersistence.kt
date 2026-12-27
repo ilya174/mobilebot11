@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import ru.ilya174.mobilebot11.agent.AgentLifecycle
 import ru.ilya174.mobilebot11.agent.AgentTaskState
+import ru.ilya174.mobilebot11.agent.AgentStepState
 import ru.ilya174.mobilebot11.agent.ApprovalRecord
 import ru.ilya174.mobilebot11.agent.ApprovalStore
 import ru.ilya174.mobilebot11.agent.AuditEvent
@@ -20,12 +21,22 @@ data class StoredAgentRuntimeTask(
     val updatedAt: Long
 )
 
+@Entity(tableName = "agent_runtime_steps", indices = [Index("taskId")])
+data class StoredAgentRuntimeStep(
+    @PrimaryKey val stepKey: String,
+    val taskId: String,
+    val stepId: String,
+    val state: String,
+    val updatedAt: Long
+)
+
 @Entity(tableName = "agent_approvals", indices = [Index("taskId"), Index("expiresAt")])
 data class StoredAgentApproval(
     @PrimaryKey val approvalId: String,
     val taskId: String,
     val stepId: String,
     val planHash: String,
+    val resourceId: String,
     val resourceFingerprint: String,
     val policyVersion: String,
     val expiresAt: Long,
@@ -68,7 +79,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
         database.runInTransaction {
             val current = dao.getApproval(approvalId) ?: return@runInTransaction
             if (current.taskId != taskId || current.stepId != stepId ||
-                current.planHash != planHash || current.resourceFingerprint != resourceFingerprint ||
+                current.planHash != planHash || current.resourceId != resourceId || current.resourceFingerprint != resourceFingerprint ||
                 current.policyVersion != policyVersion || current.expiresAt <= now ||
                 current.consumedAt != null || current.revokedAt != null
             ) return@runInTransaction
@@ -98,6 +109,23 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
     fun state(taskId: String): AgentTaskState? =
         dao.getRuntimeTask(taskId)?.let { AgentTaskState.valueOf(it.state) }
 
+    fun transitionStep(taskId: String, stepId: String, target: AgentStepState, now: Long) {
+        val key = "$taskId::$stepId"
+        database.runInTransaction {
+            val current = dao.getRuntimeStep(key)
+            val next = if (current == null) {
+                require(target == AgentStepState.PENDING) { "Новый шаг должен начинаться с PENDING" }
+                target
+            } else {
+                AgentLifecycle.transitionStep(AgentStepState.valueOf(current.state), target)
+            }
+            dao.upsertRuntimeStep(StoredAgentRuntimeStep(key, taskId, stepId, next.name, now))
+        }
+    }
+
+    fun stepState(taskId: String, stepId: String): AgentStepState? =
+        dao.getRuntimeStep("$taskId::$stepId")?.let { AgentStepState.valueOf(it.state) }
+
     fun auditEvents(taskId: String): List<AuditEvent> =
         dao.auditForTask(taskId).map {
             AuditEvent(it.eventId, it.taskId, it.stepId, it.toolId, it.eventType,
@@ -105,7 +133,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink {
         }
 
     private fun ApprovalRecord.toStored() = StoredAgentApproval(
-        approvalId, taskId, stepId, planHash, resourceFingerprint,
+        approvalId, taskId, stepId, planHash, resourceId, resourceFingerprint,
         policyVersion, expiresAt, consumedAt, revokedAt
     )
 
