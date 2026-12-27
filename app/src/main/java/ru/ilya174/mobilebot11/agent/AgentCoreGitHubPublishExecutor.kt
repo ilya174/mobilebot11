@@ -1,7 +1,5 @@
 package ru.ilya174.mobilebot11.agent
 
-import java.security.MessageDigest
-
 /**
  * Executes the external GitHub publication action only after an exact, one-shot
  * approval has been issued for the selected branch and artifact fingerprint.
@@ -20,6 +18,7 @@ class AgentCoreGitHubPublishExecutor(
         artifactFingerprint: String,
         userConfirmedExactAction: Boolean
     ): String {
+        require(userConfirmedExactAction) { "Подтверждение точной операции GitHub обязательно" }
         require(description.isNotBlank() && description.length <= MAX_DESCRIPTION_CHARS)
         require(taskId.matches(Regex("[A-Za-z0-9._:-]{1,128}")))
         require(TARGET_BRANCH.matches(targetBranch)) { "Недопустимая рабочая ветка GitHub" }
