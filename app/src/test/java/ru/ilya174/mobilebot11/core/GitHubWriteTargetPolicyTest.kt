@@ -121,6 +121,34 @@ class GitHubWriteTargetPolicyTest {
         ))
     }
 
+    @Test fun rejectsWritesWhenBranchIsOmittedAcrossWriteEndpoints() {
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "PUT",
+            "https://api.github.com/repos/ilya174/mobilebot11/contents/README.md",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "POST",
+            "https://api.github.com/repos/ilya174/mobilebot11/pulls",
+            targetBranch = null,
+            baseBranch = "main",
+            defaultBranch = "main"
+        ))
+        assertFalse(GitHubWriteTargetPolicy.isAllowedRequest(
+            "PATCH",
+            "https://api.github.com/repos/ilya174/mobilebot11/git/refs/heads/agent/task",
+            targetBranch = null,
+            defaultBranch = "main"
+        ))
+    }
+
     @Test fun rejectsNonCanonicalOrTraversalUrls() {
         listOf(
             "https://api.github.com.attacker.example/repos/ilya174/mobilebot11/contents/file",
