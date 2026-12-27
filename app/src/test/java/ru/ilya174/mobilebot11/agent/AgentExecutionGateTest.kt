@@ -13,7 +13,7 @@ class AgentExecutionGateTest {
             resourceId: String, resourceFingerprint: String, policyVersion: String, now: Long): Boolean {
             while (true) {
                 val old = records[approvalId] ?: return false
-                if (old.taskId != taskId || old.stepId != stepId || old.planHash != planHash ||
+                if (old.taskId != taskId || old.stepId != stepId || old.planHash != planHash || old.resourceId != resourceId ||
                     old.resourceFingerprint != resourceFingerprint || old.policyVersion != policyVersion ||
                     old.expiresAt <= now || old.consumedAt != null || old.revokedAt != null) return false
                 if (records.replace(approvalId, old, old.copy(consumedAt = now))) return true
