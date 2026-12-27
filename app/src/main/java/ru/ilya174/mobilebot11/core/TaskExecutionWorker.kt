@@ -1,5 +1,6 @@
 package ru.ilya174.mobilebot11.core
 
+import ru.ilya174.mobilebot11.agent.AgentCoreHtmlExecutor
 import android.content.Context
 import android.net.Uri
 import androidx.work.Worker
@@ -50,7 +51,7 @@ class TaskExecutionWorker(
                 }
                 repository.startStep(taskId, 0)
 
-                val artifactUri = createArtifact(current.description)
+                val artifactUri = createArtifact(current.id, current.description)
                 require(artifactUri.isNotBlank()) { "Генератор не вернул адрес сохранённого файла." }
 
                 // Persist the URI immediately. A later worker attempt can verify this exact file.
@@ -100,7 +101,7 @@ class TaskExecutionWorker(
         )
     }
 
-    private fun createArtifact(description: String): String {
+    private fun createArtifact(taskId: String, description: String): String {
         val taskExecutor = TaskExecutor(applicationContext)
         return when {
             AndroidProjectRequestParser.isAndroidProjectRequest(description) ->
@@ -122,8 +123,16 @@ class TaskExecutionWorker(
                         GitHubReferenceResearch().collect(description, token).promptContext
                     }.getOrDefault("")
                 }
-                val project = LocalProjectGenerator().generate(description, referenceContext)
-                ProjectArchiveWriter(applicationContext).createArchive(project)
+                AgentCoreHtmlExecutor(
+                    store = RoomAgentRuntimeStore(applicationContext),
+                    createPlan = { request, id, registry ->
+                        LocalLlamaGateway().createStructuredPlan(request, id, registry)
+                    },
+                    createArtifact = { request ->
+                        val project = LocalProjectGenerator().generate(request, referenceContext)
+                        ProjectArchiveWriter(applicationContext).createArchive(project)
+                    }
+                ).execute(description, taskId)
             }
 
             else -> throw IllegalArgumentException("Этот тип задачи пока не поддерживается фоновым исполнителем.")

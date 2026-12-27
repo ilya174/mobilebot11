@@ -6,7 +6,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import ru.ilya174.mobilebot11.agent.AgentLifecycle
-import ru.ilya174.mobilebot11.agent.AgentStateStore
+import ru.ilya174.mobilebot11.agent.AgentLifecycleStore
 import ru.ilya174.mobilebot11.agent.AgentTaskState
 import ru.ilya174.mobilebot11.agent.AgentStepState
 import ru.ilya174.mobilebot11.agent.ApprovalRecord
@@ -59,7 +59,7 @@ data class StoredAgentAuditEvent(
 )
 
 /** Room-backed, durable approval and append-only audit storage. */
-class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink, AgentStateStore {
+class RoomAgentRuntimeStore(context: Context) : AgentLifecycleStore {
     private val database = TaskDatabase.getInstance(context)
     private val dao = database.agentRuntimeDao()
 
@@ -95,7 +95,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink, AgentS
         dao.insertAudit(event.toStored())
     }
 
-    fun transitionTask(taskId: String, target: AgentTaskState, planHash: String, now: Long) {
+    override fun transitionTask(taskId: String, target: AgentTaskState, planHash: String, now: Long) {
         database.runInTransaction {
             val current = dao.getRuntimeTask(taskId)
             val next = if (current == null) {
@@ -111,7 +111,7 @@ class RoomAgentRuntimeStore(context: Context) : ApprovalStore, AuditSink, AgentS
     override fun taskState(taskId: String): AgentTaskState? =
         dao.getRuntimeTask(taskId)?.let { AgentTaskState.valueOf(it.state) }
 
-    fun transitionStep(taskId: String, stepId: String, target: AgentStepState, now: Long) {
+    override fun transitionStep(taskId: String, stepId: String, target: AgentStepState, now: Long) {
         val key = "$taskId::$stepId"
         database.runInTransaction {
             val current = dao.getRuntimeStep(key)

@@ -290,26 +290,28 @@ class MainActivity : Activity() {
         addButton.isEnabled = false
         statusText.text = "Пробую составить план локальной нейросетью…"
         executor.execute {
-            val referenceResearch = if (taskExecutor.canCreateHtml(description)) {
-                val token = runCatching { githubTokenStore.read() }.getOrNull()
-                if (token.isNullOrBlank()) null else {
-                    runCatching { GitHubReferenceResearch().collect(description, token) }.getOrNull()
-                }
-            } else null
-            val referenceContext = referenceResearch?.promptContext.orEmpty()
-            val result = runCatching { localModel.createPlan(description, referenceContext) }
-            val usedModel = result.isSuccess
-            val steps = result.getOrElse { planner.createPlan(description) }
+            val isHtmlTask = !AndroidProjectRequestParser.isAndroidProjectRequest(description) &&
+                !taskExecutor.canCreatePdf(description) &&
+                !taskExecutor.canCreateXlsx(description) &&
+                !taskExecutor.canCreateDocx(description) &&
+                taskExecutor.canCreateHtml(description)
+            val result = if (isHtmlTask) null else runCatching { localModel.createPlan(description) }
+            val usedModel = result?.isSuccess == true
+            val steps = result?.getOrElse { planner.createPlan(description) } ?: listOf(
+                "Agent Core: структурированное планирование",
+                "Генерация HTML-проекта через проверенный инструмент",
+                "Проверка и сохранение ZIP-архива"
+            )
             if (isFinishing || isDestroyed) return@execute
             val created = repository.create(description, steps)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 taskInput.text.clear()
                 addButton.isEnabled = true
-                val plannerStatus = if (usedModel) {
-                    "План создан локальной моделью llama.cpp"
-                } else {
-                    "llama.cpp недоступен — использован встроенный шаблонный план"
+                val plannerStatus = when {
+                    isHtmlTask -> "HTML-задача передана Agent Core для структурированного планирования и выполнения"
+                    usedModel -> "План создан локальной моделью llama.cpp"
+                    else -> "llama.cpp недоступен — использован встроенный шаблонный план"
                 }
 
                 when {
@@ -318,7 +320,7 @@ class MainActivity : Activity() {
                     taskExecutor.canCreatePdf(description) ->
                         executePdfArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateHtml(description) ->
-                        executeHtmlProject(created, description, plannerStatus, referenceContext, referenceResearch?.repositories.orEmpty())
+                        executeHtmlProject(created, description, plannerStatus)
                     taskExecutor.canCreateXlsx(description) ->
                         executeXlsxArtifact(created, description, plannerStatus)
                     taskExecutor.canCreateDocx(description) ->
