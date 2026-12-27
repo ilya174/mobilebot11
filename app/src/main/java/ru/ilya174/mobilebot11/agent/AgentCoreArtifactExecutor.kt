@@ -32,10 +32,7 @@ class AgentCoreArtifactExecutor(
         })
 
         val savedPlan = loadSavedPlan?.invoke(taskId, registry)
-        val plan = savedPlan ?: createPlan(description, taskId, registry).also { generated ->
-            TaskPlanValidator.validate(generated, taskId, registry)
-            persistPlan?.invoke(generated)
-        }
+        val plan = savedPlan ?: createPlan(description, taskId, registry)
         TaskPlanValidator.validate(plan, taskId, registry)
         require(plan.steps.size == 1) { "Задача создания файла должна содержать ровно один исполняемый шаг" }
         val step = plan.steps.single()
@@ -43,6 +40,7 @@ class AgentCoreArtifactExecutor(
         require(step.input["description"] == description) {
             "План не сохранил исходное задание пользователя без изменений"
         }
+        if (savedPlan == null) persistPlan?.invoke(plan)
 
         val planHash = AgentExecutionGate.hashPlan(plan)
         prepareTask(taskId, planHash)
