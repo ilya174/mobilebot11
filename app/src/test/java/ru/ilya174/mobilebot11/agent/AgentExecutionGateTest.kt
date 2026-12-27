@@ -110,9 +110,24 @@ class AgentExecutionGateTest {
         assertEquals(0, calls.get())
     }
 
+    @Test fun handlerCannotBeRetrievedThroughPublicRegistryApi() {
+        assertFalse(ToolRegistry::class.java.methods.any { it.name == "handler" || it.name == "getHandler" })
+        assertFalse(ToolRegistration::class.java.methods.any { it.name == "getHandler" })
+    }
+
+    @Test fun taskMustBeRunningAndStepMustBeReadyBeforeHandlerInvocation() {
+        val deniedTask = gate.execute(plan(), step(), context, AgentTaskState.PLANNED, AgentStepState.READY)
+        val deniedStep = gate.execute(plan(), step(), context, AgentTaskState.RUNNING, AgentStepState.PENDING)
+        assertFalse(deniedTask.executed)
+        assertFalse(deniedStep.executed)
+        assertEquals(0, calls.get())
+        assertTrue(events.count { it.eventType == "POLICY_DENIED" } >= 2)
+    }
+
     @Test fun noApprovalCannotInvokeHandlerAndDecisionsAreAudited() {
         assertTrue(gate.execute(plan(), step(), context, AgentTaskState.RUNNING, AgentStepState.READY).executed) // R1 is allowed.
         assertEquals(1, calls.get())
+        assertTrue(events.any { it.eventType == "TOOL_STARTED" && it.decision == "ALLOW" })
         assertTrue(events.any { it.eventType == "TOOL_EXECUTED" && it.decision == "ALLOW" })
         val unknown = step().copy(toolId = "unknown.tool")
         assertFalse(gate.execute(plan(unknown), unknown, context, AgentTaskState.RUNNING, AgentStepState.READY).executed)
