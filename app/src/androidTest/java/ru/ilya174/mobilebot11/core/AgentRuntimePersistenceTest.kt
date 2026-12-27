@@ -42,7 +42,7 @@ class AgentRuntimePersistenceTest {
         store.transitionStep("agent-task", "step-1", AgentStepState.AWAITING_APPROVAL, 102L)
         store.transitionStep("agent-task", "step-1", AgentStepState.READY, 103L)
 
-        assertEquals(AgentTaskState.AWAITING_APPROVAL, store.state("agent-task"))
+        assertEquals(AgentTaskState.AWAITING_APPROVAL, store.taskState("agent-task"))
         assertEquals(AgentStepState.READY, store.stepState("agent-task", "step-1"))
         assertThrows(IllegalArgumentException::class.java) {
             store.transitionTask("agent-task", AgentTaskState.COMPLETED, "plan-hash", 104L)
