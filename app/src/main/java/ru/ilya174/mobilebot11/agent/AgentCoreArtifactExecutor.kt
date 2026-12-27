@@ -11,6 +11,8 @@ class AgentCoreArtifactExecutor(
     private val store: AgentLifecycleStore,
     private val createPlan: (description: String, taskId: String, registry: ToolRegistry) -> TaskPlanV1,
     private val createArtifact: (description: String) -> String,
+    private val loadSavedPlan: ((taskId: String, registry: ToolRegistry) -> TaskPlanV1?)? = null,
+    private val persistPlan: ((TaskPlanV1) -> Unit)? = null,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     fun execute(description: String, taskId: String): String {
@@ -29,7 +31,11 @@ class AgentCoreArtifactExecutor(
             ToolResult(mapOf("artifactUri" to artifactUri))
         })
 
-        val plan = createPlan(description, taskId, registry)
+        val savedPlan = loadSavedPlan?.invoke(taskId, registry)
+        val plan = savedPlan ?: createPlan(description, taskId, registry).also { generated ->
+            TaskPlanValidator.validate(generated, taskId, registry)
+            persistPlan?.invoke(generated)
+        }
         TaskPlanValidator.validate(plan, taskId, registry)
         require(plan.steps.size == 1) { "Задача создания файла должна содержать ровно один исполняемый шаг" }
         val step = plan.steps.single()
