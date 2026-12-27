@@ -118,8 +118,19 @@ class TaskExecutionWorker(
         },
         createArtifact = createArtifact,
         loadSavedPlan = { id, registry ->
-            repository.get(id)?.agentPlanJson?.let {
-                TaskPlanJsonCodec.decodeAndValidate(it, id, registry)
+            val savedTask = repository.get(id)
+            val rawPlan = savedTask?.agentPlanJson
+            if (rawPlan.isNullOrBlank()) {
+                null
+            } else {
+                val savedPlan = TaskPlanJsonCodec.decodeAndValidate(rawPlan, id, registry)
+                require(savedTask.agentPlanVersion == savedPlan.schemaVersion) {
+                    "Версия сохранённого плана Agent Core не совпадает"
+                }
+                require(savedTask.agentPlanHash == AgentExecutionGate.hashPlan(savedPlan)) {
+                    "Хеш сохранённого плана Agent Core не совпадает"
+                }
+                savedPlan
             }
         },
         persistPlan = { plan ->
