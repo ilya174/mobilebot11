@@ -14,13 +14,13 @@ class StrictJsonSyntaxValidatorTest {
         listOf(
             "{'a':1}",
             "{a:1}",
-            "{\"a\":1,}",
+            """{"a":1,}""",
             "[1,]",
-            "{\"a\":/*comment*/1}",
-            "{\"a\":01}",
-            "{\"a\":1,\"a\":2}",
-            "{\"a\":NaN}",
-            "{\"a\":1} trailing"
+            """{"a":/*comment*/1}""",
+            """{"a":01}""",
+            """{"a":1,"a":2}""",
+            """{"a":NaN}""",
+            """{"a":1} trailing"""
         ).forEach { input ->
             assertThrows(TaskPlanValidationException::class.java) {
                 StrictJsonSyntaxValidator.validate(input)
@@ -31,9 +31,10 @@ class StrictJsonSyntaxValidatorTest {
     @Test
     fun rejectsInvalidEscapesAndUnescapedControlCharacters() {
         listOf(
-            """{"a":"\\x"}""",
-            "{\"a\":\"line\nfeed\"}",
-            """{"a":"\\u12xz"}"""
+            """{"a":"\x"}""",
+            """{"a":"line
+feed"}""",
+            """{"a":"\u12xz"}"""
         ).forEach { input ->
             assertThrows(TaskPlanValidationException::class.java) {
                 StrictJsonSyntaxValidator.validate(input)
