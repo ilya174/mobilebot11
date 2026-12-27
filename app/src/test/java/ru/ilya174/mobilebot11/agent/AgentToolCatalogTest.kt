@@ -16,6 +16,23 @@ class AgentToolCatalogTest {
     }
 
     @Test
+    fun planningCatalogDeclaresEveryLocalArtifactToolWithoutHandlers() {
+        val registry = AgentToolCatalog.planningRegistry()
+        val expected = setOf(
+            AgentToolCatalog.HTML_TOOL_ID,
+            AgentToolCatalog.DOCX_TOOL_ID,
+            AgentToolCatalog.PDF_TOOL_ID,
+            AgentToolCatalog.XLSX_TOOL_ID
+        )
+
+        assertEquals(expected, registry.all().map { it.toolId }.toSet())
+        expected.forEach { toolId ->
+            assertEquals(RiskLevel.R1, registry.find(toolId)?.riskLevel)
+            assertFalse(registry.hasHandler(toolId))
+        }
+    }
+
+    @Test
     fun policyEngineDeniesDeclaredToolUntilReviewedHandlerIsAdded() {
         val registry = AgentToolCatalog.planningRegistry()
         val step = AgentStepV1(
