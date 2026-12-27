@@ -18,7 +18,12 @@ class StructuredTaskPlanner(
         require(taskId.matches(Regex("[A-Za-z0-9._:-]{1,128}"))) { "Некорректный taskId" }
         require(createdAt > 0L) { "Некорректная дата создания плана" }
 
-        val toolContracts = registry.all().joinToString("\n") { spec ->
+        val exampleSpec = registry.all().firstOrNull()
+            ?: throw IllegalArgumentException("Каталог инструментов пуст")
+        val exampleInputs = exampleSpec.requiredInputs.sorted().joinToString(", ") { key ->
+            "\\"$key\\": \\"<точное значение $key из задания>\\""
+        }
+        val toolContracts = registry.all().joinToString("\\n") { spec ->
             "- toolId: ${spec.toolId}; riskLevel: ${spec.riskLevel.name}; " +
                 "requiredInputs: ${spec.requiredInputs.sorted().joinToString(",")}; " +
                 "optionalInputs: ${spec.optionalInputs.sorted().joinToString(",")}; " +
