@@ -58,18 +58,19 @@ class AgentCoreGitHubPublishExecutor(
             resourceId = "branch:$targetBranch",
             resourceFingerprint = artifactFingerprint
         )
+        val executionRegistry = ToolRegistry(listOf(ToolRegistration(spec, ToolHandler { input ->
+            require(input["targetBranch"] == targetBranch && input["path"] == path) {
+                "Входные данные публикации изменились после подтверждения"
+            }
+            val pullRequestUrl = publish(targetBranch, path)
+            require(pullRequestUrl.startsWith("https://github.com/")) {
+                "GitHub не вернул безопасную ссылку на Pull Request"
+            }
+            ToolResult(mapOf("pullRequestUrl" to pullRequestUrl))
+        })))
         val gate = AgentExecutionGate(
-            registry = ToolRegistry(listOf(ToolRegistration(spec, ToolHandler { input ->
-                require(input["targetBranch"] == targetBranch && input["path"] == path) {
-                    "Входные данные публикации изменились после подтверждения"
-                }
-                val pullRequestUrl = publish(targetBranch, path)
-                require(pullRequestUrl.startsWith("https://github.com/")) {
-                    "GitHub не вернул безопасную ссылку на Pull Request"
-                }
-                ToolResult(mapOf("pullRequestUrl" to pullRequestUrl))
-            }))),
-            policyEngine = PolicyEngine(ToolRegistry(listOf(ToolRegistration(spec, ToolHandler { ToolResult() })))),
+            registry = executionRegistry,
+            policyEngine = PolicyEngine(executionRegistry),
             approvals = store,
             states = store,
             audit = store,
