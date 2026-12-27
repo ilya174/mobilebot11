@@ -164,6 +164,28 @@ class AgentCoreArtifactExecutorTest {
     }
 
     @Test
+    fun verifiedSavedArtifactCompletesInterruptedAgentCoreCheckpoints() {
+        val store = MemoryStore()
+        val taskId = "verified-artifact-recovery"
+        val toolId = AgentToolCatalog.PDF_TOOL_ID
+        val registry = AgentToolCatalog.executionRegistry(toolId, ToolHandler { ToolResult() })
+        val plan = plan("Создай PDF", taskId, registry, toolId)
+        val hash = AgentExecutionGate.hashPlan(plan)
+
+        store.transitionTask(taskId, AgentTaskState.DRAFT, hash, 1L)
+        store.transitionTask(taskId, AgentTaskState.PLANNED, hash, 2L)
+        store.transitionTask(taskId, AgentTaskState.READY, hash, 3L)
+        store.transitionTask(taskId, AgentTaskState.RUNNING, hash, 4L)
+        store.transitionStep(taskId, "artifact-step", AgentStepState.PENDING, 5L)
+        store.transitionStep(taskId, "artifact-step", AgentStepState.READY, 6L)
+
+        AgentCoreArtifactExecutor.completeRecoveredArtifact(store, plan) { 7L }
+
+        assertEquals(AgentTaskState.COMPLETED, store.taskState(taskId))
+        assertEquals(AgentStepState.COMPLETED, store.stepState(taskId, "artifact-step"))
+    }
+
+    @Test
     fun documentGeneratorFailureIsAuditedAndFailsTheAgentTask() {
         val store = MemoryStore()
         val executor = AgentCoreArtifactExecutor(
