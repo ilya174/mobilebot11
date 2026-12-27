@@ -63,7 +63,7 @@ class AgentExecutionGateTest {
             ToolHandler { calls.incrementAndGet(); ToolResult() }
         )))
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, AuditSink { events += it }, { now.get().toLong() })
-        assertFalse(r2Gate.execute(plan(r2), r2, context).executed)
+        assertFalse(r2Gate.execute(plan(r2), r2, context, AgentTaskState.RUNNING, AgentStepState.READY).executed)
         assertEquals(0, calls.get())
 
         val r3 = AgentStepV1("step-1", "os.shell", mapOf("command" to "echo unsafe"),
@@ -72,7 +72,7 @@ class AgentExecutionGateTest {
             ToolSpec("os.shell", RiskLevel.R3, setOf("command")), ToolHandler { calls.incrementAndGet(); ToolResult() }
         )))
         val r3Gate = AgentExecutionGate(r3Registry, PolicyEngine(r3Registry), store, AuditSink { events += it }, { now.get().toLong() })
-        assertFalse(r3Gate.execute(plan(r3), r3, context).executed)
+        assertFalse(r3Gate.execute(plan(r3), r3, context, AgentTaskState.RUNNING, AgentStepState.READY).executed)
         assertEquals(0, calls.get())
     }
 
@@ -85,14 +85,14 @@ class AgentExecutionGateTest {
         )))
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, AuditSink { synchronized(events) { events += it } }, { now.get().toLong() })
         val originalPlan = plan(r2)
-        val approval = r2Gate.issueApproval(originalPlan, r2, context, userConfirmedExactAction = true)
+        val approval = r2Gate.issueApproval(originalPlan, r2, context, AgentTaskState.AWAITING_APPROVAL, AgentStepState.AWAITING_APPROVAL, userConfirmedExactAction = true)
 
         val changedPlan = originalPlan.copy(createdAt = 101L)
-        assertFalse(r2Gate.execute(changedPlan, r2, context, approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("file:workspace/index.html", "sha256:file-after"), approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/other", "sha256:file-before"), approval.approvalId).executed)
-        assertTrue(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
-        assertFalse(r2Gate.execute(originalPlan, r2, context, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(changedPlan, r2, context, AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("file:workspace/index.html", "sha256:file-after"), AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, ExecutionContext("branch:agent/other", "sha256:file-before"), AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
+        assertTrue(r2Gate.execute(originalPlan, r2, context, AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(originalPlan, r2, context, AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
         assertEquals(1, calls.get())
     }
 
@@ -104,18 +104,18 @@ class AgentExecutionGateTest {
             ToolHandler { calls.incrementAndGet(); ToolResult() }
         )))
         val r2Gate = AgentExecutionGate(r2Registry, PolicyEngine(r2Registry), store, AuditSink { events += it }, { now.get().toLong() })
-        val approval = r2Gate.issueApproval(plan(r2), r2, context, true, ttlMs = 10L)
+        val approval = r2Gate.issueApproval(plan(r2), r2, context, AgentTaskState.AWAITING_APPROVAL, AgentStepState.AWAITING_APPROVAL, true, ttlMs = 10L)
         now.set(1_011)
-        assertFalse(r2Gate.execute(plan(r2), r2, context, approval.approvalId).executed)
+        assertFalse(r2Gate.execute(plan(r2), r2, context, AgentTaskState.RUNNING, AgentStepState.READY, approval.approvalId).executed)
         assertEquals(0, calls.get())
     }
 
     @Test fun noApprovalCannotInvokeHandlerAndDecisionsAreAudited() {
-        assertTrue(gate.execute(plan(), step(), context).executed) // R1 is allowed.
+        assertTrue(gate.execute(plan(), step(), context, AgentTaskState.RUNNING, AgentStepState.READY).executed) // R1 is allowed.
         assertEquals(1, calls.get())
         assertTrue(events.any { it.eventType == "TOOL_EXECUTED" && it.decision == "ALLOW" })
         val unknown = step().copy(toolId = "unknown.tool")
-        assertFalse(gate.execute(plan(unknown), unknown, context).executed)
+        assertFalse(gate.execute(plan(unknown), unknown, context, AgentTaskState.RUNNING, AgentStepState.READY).executed)
         assertTrue(events.any { it.eventType == "POLICY_DENIED" && it.decision == "DENY" })
     }
 }
