@@ -64,7 +64,7 @@ class ToolRegistry(registrations: Collection<ToolRegistration>) {
 
     fun hasHandler(toolId: String): Boolean = byId[toolId]?.handler != null
 
-    fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
+    internal fun handler(toolId: String): ToolHandler? = byId[toolId]?.handler
 
     fun isOutputSizeAllowed(toolId: String, outputBytes: Long): Boolean {
         val spec = find(toolId) ?: return false
